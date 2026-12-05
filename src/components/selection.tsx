@@ -39,12 +39,13 @@ export function Segments<T extends string>({ label, value, options, onChange, cl
   );
 }
 
-export function ChoiceSelect<T extends string>({ label, value, options, onChange, className, leading }: SelectionProps<T> & { leading?: ReactNode }) {
+export function ChoiceSelect<T extends string>({ label, value, options, onChange, className, leading, isDisabled }: SelectionProps<T> & { leading?: ReactNode; isDisabled?: boolean }) {
   const { t } = useLocale();
   return (
     <Select
       aria-label={label}
       className={className}
+      isDisabled={isDisabled}
       value={value}
       onChange={(key) => {
         const option = options.find(([id]) => id === key);

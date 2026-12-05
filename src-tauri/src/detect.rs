@@ -17,6 +17,8 @@ pub struct ProjectInfo {
     pub runtime: Option<String>,
     pub package_manager: Option<String>,
     pub start_command: Option<String>,
+    #[serde(default)]
+    pub start_command_overridden: bool,
     pub default_port: Option<u16>,
     pub scripts: BTreeMap<String, String>,
     pub env_files: Vec<String>,
@@ -225,6 +227,7 @@ fn classify(path: &str) -> ProjectInfo {
         runtime: None,
         package_manager: None,
         start_command: None,
+        start_command_overridden: false,
         default_port: None,
         scripts: BTreeMap::new(),
         env_files: ENV_FILES

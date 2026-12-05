@@ -107,6 +107,46 @@ function SettingToggle({ label, description, settingKey }: {
   );
 }
 
+const CLOSE_BEHAVIORS = [["tray", "Minimize to system tray"], ["quit", "Quit FoldDeck"]] as const;
+type CloseBehavior = (typeof CLOSE_BEHAVIORS)[number][0];
+
+function CloseBehaviorSetting() {
+  const { t } = useLocale();
+  const [behavior, setBehavior] = useState<CloseBehavior | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    invoke<CloseBehavior | null>("get_close_behavior").then(setBehavior).catch(() => {
+      setError("Could not read the close behavior.");
+    });
+  }, []);
+
+  const change = async (next: CloseBehavior) => {
+    setSaving(true);
+    setError("");
+    try {
+      await invoke("set_close_behavior", { behavior: next });
+      setBehavior(next);
+    } catch {
+      setError("Could not save the close behavior.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (behavior == null && !error) return null;
+  return (
+    <SettingRow label={t("Close button behavior")} description={t("Projects keep running in the tray. Quitting FoldDeck stops them.")}>
+      {behavior != null && (
+        <ChoiceSelect label={t("Close button behavior")} className="settings-input" options={CLOSE_BEHAVIORS}
+          value={behavior} onChange={change} isDisabled={saving} />
+      )}
+      {error && <span className="settings-status" role="alert">{t(error)}</span>}
+    </SettingRow>
+  );
+}
+
 function WindowsStartup() {
   const { t } = useLocale();
   const [enabled, setEnabled] = useState<boolean | null>();
@@ -305,6 +345,7 @@ export default function SettingsPage({ projects, onProjectAutoStartChange }: {
               <SettingRow label={t("Text size")} description={t("Scales the FoldDeck interface.")}>
                 <Segments label={t("Text size")} value={String(zoom)} options={ZOOM_LEVELS} onChange={changeZoom} />
               </SettingRow>
+              <CloseBehaviorSetting />
               <SettingToggle
                 settingKey="logAutoScroll"
                 label={t("Auto-scroll logs")}

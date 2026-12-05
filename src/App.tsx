@@ -7,6 +7,7 @@ import { useActionConfirmation } from "@/components/confirm-action";
 import { setPaneTransitionInput, transitionPane } from "@/lib/pane-transition";
 import { projectLaunch, type ProjectLaunch } from "@/lib/project-launch";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -54,6 +55,7 @@ import ProjectIcon from "./ProjectIcon";
 import RequestChart from "./RequestChart";
 import SettingsPage from "./SettingsPage";
 import Sidebar from "./Sidebar";
+import StartCommandEditor from "./StartCommandEditor";
 import { confirmCommandAudit } from "./audit";
 import { applyUiZoom, getSetting, setSetting } from "./settings";
 import "./App.css";
@@ -70,6 +72,7 @@ export interface ProjectInfo {
   runtime?: string | null;
   packageManager?: string | null;
   startCommand?: string | null;
+  startCommandOverridden?: boolean;
   defaultPort?: number | null;
   scripts: Record<string, string>;
   envFiles: string[];
@@ -140,7 +143,11 @@ function App() {
   const terminalRef = useRef<HTMLDivElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const startupPending = useRef(true);
-  const pendingStarts = useRef(new Set<string>());
+  const pendingLaunchChanges = useRef(new Set<string>());
+
+  useEffect(() => {
+    invoke("set_tray_labels", { open: t("Open FoldDeck"), quit: t("Quit FoldDeck") }).catch(() => {});
+  }, [t]);
 
   const refreshProjects = useCallback(async () => {
     setProjects(await invoke<ProjectInfo[]>("list_projects"));
@@ -282,10 +289,23 @@ function App() {
     }
   };
 
+  const saveStartCommand = async (id: string, command: string | null) => {
+    const pending = pendingLaunchChanges.current;
+    if (pending.has(id)) throw new Error("Project is busy. Try again.");
+    pending.add(id);
+    try {
+      const changed = await invoke<ProjectInfo>("set_start_command", { id, command });
+      // Update the command visible to the launch audit before accepting a new Start.
+      flushSync(() => setProjects((projects) => projects.map((project) => project.id === id ? changed : project)));
+    } finally {
+      pending.delete(id);
+    }
+  };
+
   const launch = useCallback(async (project: ProjectInfo, plan: ProjectLaunch, restarting = false) => {
     const { id } = project;
-    if (pendingStarts.current.has(id)) return false;
-    pendingStarts.current.add(id);
+    if (pendingLaunchChanges.current.has(id)) return false;
+    pendingLaunchChanges.current.add(id);
     try {
       if (plan.kind === "project" && project.startCommand && !(await confirmCommandAudit(project.startCommand, confirmAction))) {
         return false;
@@ -303,7 +323,7 @@ function App() {
       }
       return true;
     } finally {
-      pendingStarts.current.delete(id);
+      pendingLaunchChanges.current.delete(id);
     }
   }, [confirmAction, refreshProjects]);
 
@@ -414,6 +434,7 @@ function App() {
       ...(isRunning
         ? [{ key: "restart", label: t("Restart"), icon: <RotateCw size={14} />, onClick: () => restart(p) }]
         : []),
+      { key: "start-command", label: t("Edit start command"), icon: <Pencil size={14} />, onClick: () => selectProject(p.id, "info") },
       { key: "open", label: t("Open & view logs"), icon: <ScrollText size={14} />, onClick: () => selectProject(p.id, "logs") },
       ...(url
         ? [{ key: "browser", label: t("Open in browser"), icon: <ExternalLink size={14} />, onClick: () => openUrl(url) }]
@@ -939,6 +960,7 @@ function App() {
                 )}
                 {activeTab === "info" && (
                   <div className="info-table">
+                    <StartCommandEditor key={selected.id} project={selected} onSave={saveStartCommand} />
                     {(
                       [
                         ["Project ID", selected.id],
@@ -947,7 +969,6 @@ function App() {
                         ["Framework", selected.framework ?? "-"],
                         ["Runtime", selected.runtime ?? "-"],
                         ["Package manager", selected.packageManager ?? "-"],
-                        ["Start command", selected.startCommand ?? "-"],
                         ["Default port", selected.defaultPort?.toString() ?? "-"],
                         ["Env files", selected.envFiles.join(", ") || "-"],
                         ["Lockfiles", selected.lockfiles.join(", ") || "-"],
@@ -987,6 +1008,14 @@ function App() {
               <Modal.Body>
                 <p><Message source="Open {name} over HTTP in a browser." values={{ name: <code className="inline-code">{fileServerAsk?.name}</code> }} /></p>
                 <p className="dim">{t("FoldDeck remembers your choice for this project. You can change the default in Settings → Projects → File servers.")}</p>
+                <Button variant="ghost" size="sm" className="self-start" onPress={() => {
+                  if (!fileServerAsk) return;
+                  setFileServerAsk(null);
+                  selectProject(fileServerAsk.id, "info");
+                }}>
+                  <Pencil size={14} />
+                  {t("Edit start command")}
+                </Button>
               </Modal.Body>
               <Modal.Footer>
                 {(["python", "builtin"] as const).map((mode) => (

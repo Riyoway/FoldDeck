@@ -693,6 +693,38 @@ body.resizing-v {
   overflow-wrap: anywhere;
 }
 
+.start-command-row {
+  align-items: start;
+  margin-bottom: 12px;
+}
+
+.start-command-row > label {
+  padding-block-start: 7px;
+}
+
+.start-command-editor {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-width: 560px;
+}
+
+.start-command-editor .input-group__input {
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+.start-command-editor .input-group__suffix {
+  padding-inline: 2px;
+}
+
+.start-command-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 /* ---- packages ---- */
 
 .pkg {
@@ -2210,30 +2242,9 @@ body.resizing-v {
   line-height: 1.3;
 }
 
-.mon-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.mon-sample-status {
   color: var(--muted);
   font-size: 11.5px;
-}
-
-.mon-live > span,
-.mon-state {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.mon-live[data-live] > span,
-.mon-state {
-  background: var(--green);
-}
-
-.mon-state-warn {
-  background: var(--amber);
 }
 
 .mon-metrics {
@@ -2423,11 +2434,7 @@ body.resizing-v {
   gap: 3px;
 }
 
-.mon-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+.mon-project-name {
   font-weight: 600;
 }
 

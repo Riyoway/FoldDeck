@@ -6,6 +6,7 @@ mod process;
 mod recipes;
 mod static_server;
 mod terminal;
+mod tray;
 
 use detect::{detect, project_id, ProjectInfo};
 use env_file::EnvEntry;
@@ -79,12 +80,16 @@ fn load_store(store: &Path) -> Vec<StoredProject> {
 
 fn save_store(store: &Path, projects: &[StoredProject]) -> Result<(), String> {
     let json = serde_json::to_string_pretty(projects).map_err(|error| error.to_string())?;
-    let temp = store.with_extension(format!("{}.tmp", std::process::id()));
-    let result = std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, store));
+    write_file_atomically(store, json).map_err(|error| format!("Could not save projects. {error}"))
+}
+
+fn write_file_atomically(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let result = std::fs::write(&temp, contents).and_then(|()| std::fs::rename(&temp, path));
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
-    result.map_err(|error| format!("Could not save projects. {error}"))
+    result
 }
 
 fn find_stored(state: &tauri::State<AppState>, id: &str) -> Result<StoredProject, String> {
@@ -105,6 +110,7 @@ fn project_info_with(stored: &StoredProject, recipes: &[recipes::Recipe]) -> Pro
     }
     if let Some(cmd) = &stored.start_command {
         info.start_command = Some(cmd.clone());
+        info.start_command_overridden = true;
     }
     if let Some(name) = &stored.name {
         info.name = name.clone();
@@ -211,10 +217,11 @@ fn set_start_command(
     id: String,
     command: Option<String>,
     state: tauri::State<AppState>,
-) -> Result<(), String> {
+) -> Result<ProjectInfo, String> {
     update_stored(&state, &id, |p| {
         p.start_command = command.filter(|c| !c.trim().is_empty());
-    })
+    })?;
+    Ok(project_info(&state, &find_stored(&state, &id)?))
 }
 
 #[tauri::command]
@@ -1067,18 +1074,20 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            tray::show_main_window(app);
         }))
-        .plugin(tauri_plugin_autostart::Builder::new().build());
+        .plugin(tauri_plugin_autostart::Builder::new().build())
+        .on_window_event(tray::on_window_event);
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            #[cfg(windows)]
+            if let Err(error) = tray::setup(app, &dir) {
+                eprintln!("Could not create the system tray icon: {error}");
+            }
             let recipes_dir = dir.join("recipes");
             let _ = std::fs::create_dir_all(&recipes_dir);
             let store_path = dir.join("projects.json");
@@ -1108,6 +1117,9 @@ pub fn run() {
             set_project_auto_start,
             get_launch_on_login,
             set_launch_on_login,
+            tray::get_close_behavior,
+            tray::set_close_behavior,
+            tray::set_tray_labels,
             start_file_server,
             get_request_stats,
             get_ports_overview,

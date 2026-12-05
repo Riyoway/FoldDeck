@@ -588,6 +588,30 @@ impl ProcessManager {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn runs_a_batch_file_in_the_project_folder() {
+        let folder = std::env::temp_dir().join(format!("folddeck-start-test-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let batch = folder.join("start project's task.bat");
+        let marker = folder.join("project-marker.txt");
+        std::fs::write(&marker, "").unwrap();
+        std::fs::write(
+            &batch,
+            "@echo off\r\nif not exist project-marker.txt exit /b 1\r\necho folddeck-batch-ok\r\n",
+        ).unwrap();
+
+        let command = format!("& '{}'", batch.to_string_lossy().replace('\'', "''"));
+        let output = shell_command(folder.to_str(), &command).output();
+
+        std::fs::remove_file(batch).unwrap();
+        std::fs::remove_file(marker).unwrap();
+        std::fs::remove_dir(folder).unwrap();
+        let output = output.unwrap();
+        assert!(output.status.success(), "{:?}", output);
+        assert!(String::from_utf8_lossy(&output.stdout).contains("folddeck-batch-ok"));
+    }
+
     #[test]
     fn static_server_respects_an_explicit_port() {
         let listener = bind_static_listener(None).unwrap();

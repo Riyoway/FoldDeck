@@ -1,6 +1,6 @@
 [package]
 name = "folddeck"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first desktop dashboard that detects, runs, monitors, and audits projects from a folder."
 authors = ["riyoway"]
 license = "MIT"
@@ -31,6 +31,7 @@ igd-next = "0.17"
 sysinfo = "0.39"
 
 [target."cfg(windows)".dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "=2.5.1"
 tauri-plugin-single-instance = "=2.4.0"
 

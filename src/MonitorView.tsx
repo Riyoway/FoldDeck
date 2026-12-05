@@ -1,7 +1,7 @@
 import { useLocale } from "@/i18n";
 import { Button, Card, Dropdown, Label } from "@heroui/react";
 import { TableHead, Table, TableHeader, TableRow, TableBody, TableCell } from "@/components/ui/table";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -166,6 +166,7 @@ export default function MonitorView({
   onShowDashboard: () => void;
 }) {
   const { t } = useLocale();
+  const detailsId = useId();
   const [sample, setSample] = useState<{ stats: ProcStat[]; at: number } | null>(null);
   const [now, setNow] = useState(Date.now);
   const [sort, setSort] = useState<Sort>({ key: "cpu", dir: -1 });
@@ -216,9 +217,9 @@ export default function MonitorView({
     return status?.running ? [{ project, status, stat: statMap.get(project.id), port: portOf(status, project) }] : [];
   });
   const currentStats = running.flatMap((row) => row.stat ? [row.stat] : []);
-  const freshness = sample && now - sample.at > STALE_AFTER_MS
+  const sampleNotice = sample && now - sample.at > STALE_AFTER_MS
     ? "Waiting for updates"
-    : currentStats.length ? "Live" : "Waiting for data";
+    : currentStats.length ? null : "Waiting for data";
   const terms = query.trim().toLowerCase().split(/\s+/);
   const rows = running.filter(({ project, stat, port }) => {
     const searchable = [project.name, project.path, stat?.pid, port].join(" ").toLowerCase();
@@ -245,11 +246,7 @@ export default function MonitorView({
       <header className="mon-head">
         <div className="mon-heading">
           <h1 id="monitor-heading">{t("Monitor")}</h1>
-          {running.length > 0 && (
-            <span className="mon-live" data-live={freshness === "Live" || undefined} title={freshness === "Live" ? t("Refreshes about every 2 seconds") : undefined}>
-              <span aria-hidden="true" />{t(freshness)}
-            </span>
-          )}
+          {running.length > 0 && sampleNotice && <span className="mon-sample-status" role="status">{t(sampleNotice)}</span>}
         </div>
         {running.length > 0 && (
           <Button size="sm" variant="danger-soft" onPress={onStopAll}>
@@ -304,20 +301,21 @@ export default function MonitorView({
                 <TableBody>
                   {rows.map((row) => {
                     const { project, status, stat, port } = row;
-                    const warn = status.crashCount > 0 || (status.lastExitCode != null && status.lastExitCode !== 0);
+                    const descriptionId = detailsId + "-" + project.id;
+                    const details = [
+                      project.path,
+                      status.crashCount > 0 ? t("Crashes {count}", { count: status.crashCount }) : null,
+                      status.lastExitCode != null && status.lastExitCode !== 0 ? t("Last exit {code}", { code: status.lastExitCode }) : null,
+                    ].filter(Boolean);
                     const path = project.path.split(/[\\/]/).filter(Boolean).slice(-2).join("/");
                     return (
                       <TableRow key={project.id} onClick={() => onSelect(project.id)}>
-                        <TableCell className="mon-col-project" title={project.name + "\n" + project.path} onClick={(event) => event.stopPropagation()}>
+                        <TableCell className="mon-col-project" title={[project.name, ...details].join("\n")} onClick={(event) => event.stopPropagation()}>
                           <Button variant="ghost" size="sm" className="mon-project" onPress={() => onSelect(project.id)}
-                            aria-label={t("Open {name}", { name: project.name })} aria-description={warn ? t("Warning.") + " " + project.path : project.path}>
+                            aria-label={t("Open {name}", { name: project.name })} aria-describedby={descriptionId}>
                             <ProjectIcon project={project} size={16} />
                             <span className="mon-project-text">
-                              <span className="mon-name">
-                                <span className={warn ? "mon-state mon-state-warn" : "mon-state"} aria-hidden="true"
-                                  title={warn ? t("Crashes {count}", { count: status.crashCount }) + " · " + t("Last exit {code}", { code: status.lastExitCode ?? t("Unknown") }) : t("Running")} />
-                                <span className="mon-project-name">{project.name}</span>
-                              </span>
+                              <span className="mon-project-name">{project.name}</span>
                               <span className="mon-project-meta">
                                 <span className="mon-path">{path}</span>
                                 {stat?.pid ? <span>PID {stat.pid}</span> : null}
@@ -325,6 +323,7 @@ export default function MonitorView({
                               </span>
                             </span>
                           </Button>
+                          <span id={descriptionId} className="sr-only">{details.join(" · ")}</span>
                         </TableCell>
                         <TableCell className="mon-num mon-cpu">
                           <span className="mon-cpu-cell">
