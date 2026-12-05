@@ -69,7 +69,12 @@ impl TerminalManager {
             .map_err(|e| e.to_string())?;
         let mut cmd = CommandBuilder::new(&shell);
         cmd.cwd(cwd);
+        // A headless launcher can pair TERM=dumb with NO_COLOR.
+        if std::env::var("TERM").as_deref() == Ok("dumb") {
+            cmd.env_remove("NO_COLOR");
+        }
         cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
         let child = pair
             .slave
             .spawn_command(cmd)
