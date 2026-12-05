@@ -1,3 +1,4 @@
+import { useLocale } from "@/i18n";
 import { Button } from "@heroui/react";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -20,12 +21,13 @@ interface Props {
 const READY_RE = /\b(ready|logged in|connected|online)\b|on_ready/i;
 const CLIENT_ID_KEYS = ["CLIENT_ID", "DISCORD_CLIENT_ID", "APPLICATION_ID", "APP_ID"];
 
-function fmtTime(secs?: number | null): string {
+function fmtTime(language: string, secs?: number | null): string {
   if (!secs) return "-";
-  return new Date(secs * 1000).toLocaleString();
+  return new Date(secs * 1000).toLocaleString(language);
 }
 
 export default function BotPanel({ project, status, logs }: Props) {
+  const { t, language } = useLocale();
   const [clientId, setClientId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -71,32 +73,32 @@ export default function BotPanel({ project, status, logs }: Props) {
   return (
     <div className="info-table">
       <div className="info-row">
-        <span className="info-key">connection</span>
-        <span className={`info-val ${connection === "online" ? "ok-text" : "dim"}`}>{connection}</span>
+        <span className="info-key">{t("Connection")}</span>
+        <span className={`info-val ${connection === "online" ? "ok-text" : "dim"}`}>{t(connection === "online" ? "Online" : connection === "offline" ? "Offline" : "Connecting…")}</span>
       </div>
       <div className="info-row">
-        <span className="info-key">runtime</span>
+        <span className="info-key">{t("Runtime")}</span>
         <span className="info-val">{project.runtime ?? "-"}</span>
       </div>
       <div className="info-row">
-        <span className="info-key">framework</span>
+        <span className="info-key">{t("Framework")}</span>
         <span className="info-val">{project.framework ?? "-"}</span>
       </div>
       <div className="info-row">
-        <span className="info-key">last started</span>
-        <span className="info-val">{fmtTime(status?.startedAt)}</span>
+        <span className="info-key">{t("Last started")}</span>
+        <span className="info-val">{fmtTime(language, status?.startedAt)}</span>
       </div>
       <div className="info-row">
-        <span className="info-key">last stopped</span>
-        <span className="info-val">{fmtTime(status?.lastStoppedAt)}</span>
+        <span className="info-key">{t("Last stopped")}</span>
+        <span className="info-val">{fmtTime(language, status?.lastStoppedAt)}</span>
       </div>
       <div className="info-row">
-        <span className="info-key">crashes</span>
+        <span className="info-key">{t("Crashes")}</span>
         <span className="info-val">{status?.crashCount ?? 0}</span>
       </div>
       <div className="info-row">
-        <span className="info-key">client id</span>
-        <span className="info-val">{clientId ?? "not found in .env"}</span>
+        <span className="info-key">{t("Client ID")}</span>
+        <span className="info-val">{clientId ?? t("Not found in .env")}</span>
       </div>
       <div className="bot-actions">
         <Button
@@ -105,7 +107,7 @@ export default function BotPanel({ project, status, logs }: Props) {
           onPress={() => openUrl("https://discord.com/developers/applications")}
         >
           <ExternalLink size={14} />
-          Developer Portal
+          {t("Developer Portal")}
         </Button>
         <Button
           size="md"
@@ -114,7 +116,7 @@ export default function BotPanel({ project, status, logs }: Props) {
           onPress={copyInvite}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
-          {copied ? "Copied" : "Copy Invite URL"}
+          {copied ? t("Copied") : t("Copy Invite URL")}
         </Button>
       </div>
     </div>

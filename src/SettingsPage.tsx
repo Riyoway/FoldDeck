@@ -1,17 +1,21 @@
+import { Message, useLocale } from "@/i18n";
 import { Button, Card, Description, Input, InputGroup, Label, Spinner, Switch } from "@heroui/react";
 import { ChoiceSelect, Segments } from "@/components/selection";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { AppWindow, ExternalLink, FolderOpen, RotateCcw, Settings, Terminal } from "@/components/icons";
+import { AppWindow, ExternalLink, FolderOpen, Play, RotateCcw, Settings, Terminal } from "@/components/icons";
 import { transitionPane } from "@/lib/pane-transition";
+import { projectLaunch } from "@/lib/project-launch";
 import { terminalFontStack } from "@/lib/terminal-font";
-import { applyUiZoom, getSetting, setSetting } from "./settings";
+import type { ProjectInfo } from "./App";
+import { applyUiZoom, getSetting, LANGUAGES, setSetting } from "./settings";
 
 const SECTIONS = [
   ["general", "General", Settings],
+  ["startup", "Startup", Play],
   ["terminal", "Terminal", Terminal],
   ["projects", "Projects", FolderOpen],
   ["about", "Data & About", AppWindow],
@@ -71,21 +75,15 @@ function SettingRow({ label, description, children }: { label: string; descripti
   );
 }
 
-function SettingToggle({ label, description, settingKey }: {
+function SettingsSwitch({ label, description, selected, disabled, onChange }: {
   label: string;
-  description: string;
-  settingKey: "commandAuditConfirm" | "logAutoScroll";
+  description: ReactNode;
+  selected: boolean;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
 }) {
-  const [on, setOn] = useState(() => getSetting(settingKey));
   return (
-    <Switch
-      className="settings-toggle"
-      isSelected={on}
-      onChange={(value) => {
-        setSetting(settingKey, value);
-        setOn(value);
-      }}
-    >
+    <Switch className="settings-toggle" isSelected={selected} isDisabled={disabled} onChange={onChange}>
       <Switch.Content>
         <Label className="settings-label">{label}</Label>
         <Switch.Control><Switch.Thumb /></Switch.Control>
@@ -95,12 +93,113 @@ function SettingToggle({ label, description, settingKey }: {
   );
 }
 
-export default function SettingsPage() {
+function SettingToggle({ label, description, settingKey }: {
+  label: string;
+  description: string;
+  settingKey: "commandAuditConfirm" | "logAutoScroll";
+}) {
+  const [on, setOn] = useState(() => getSetting(settingKey));
+  return (
+    <SettingsSwitch label={label} description={description} selected={on} onChange={(value) => {
+      setSetting(settingKey, value);
+      setOn(value);
+    }} />
+  );
+}
+
+function WindowsStartup() {
+  const { t } = useLocale();
+  const [enabled, setEnabled] = useState<boolean | null>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [errorDetails, setErrorDetails] = useState("");
+
+  const read = useCallback(async () => {
+    setError("");
+    try {
+      setEnabled(await invoke<boolean | null>("get_launch_on_login"));
+    } catch {
+      setError("Could not read the Windows startup setting.");
+    }
+  }, []);
+
+  useEffect(() => { void read(); }, [read]);
+
+  const change = async (next: boolean) => {
+    setSaving(true);
+    setError("");
+    try {
+      setEnabled(await invoke<boolean>("set_launch_on_login", { enabled: next }));
+    } catch (error) {
+      setError("Could not update Windows startup.");
+      setErrorDetails(String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (enabled === null) return null;
+  return (
+    <SettingsGroup title="Windows">
+      <SettingsSwitch label={t("Open FoldDeck at sign-in")} description={t("Add FoldDeck to your Windows startup apps.")}
+        selected={enabled ?? false} disabled={saving || enabled === undefined} onChange={change} />
+      {error && <div className="settings-btns">
+        <span className="settings-status" role="alert">{t(error)} {errorDetails}</span>
+        {enabled === undefined && <Button size="sm" variant="ghost" onPress={read}>{t("Retry")}</Button>}
+      </div>}
+    </SettingsGroup>
+  );
+}
+
+type ProjectAutoStartChange = (id: string, enabled: boolean) => Promise<void>;
+
+function ProjectStartup({ project, onChange }: { project: ProjectInfo; onChange: ProjectAutoStartChange }) {
+  const { t } = useLocale();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const plan = projectLaunch(project);
+  const available = !!plan && plan !== "choose-file-server";
+
+  const change = async (enabled: boolean) => {
+    setSaving(true);
+    setError("");
+    try {
+      await onChange(project.id, enabled);
+    } catch (error) {
+      setError(String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div>
+      <SettingsSwitch label={project.name} selected={!!project.autoStart}
+        disabled={saving || (!available && !project.autoStart)} onChange={change}
+        description={
+          <>
+            {!available && (plan === "choose-file-server" ? t("Choose a file server mode first.") : t("Set a start command first."))}
+            <span className="settings-path">{project.path}</span>
+          </>
+        } />
+      {error && <p className="settings-status" role="alert">{t(error)}</p>}
+    </div>
+  );
+}
+
+export default function SettingsPage({ projects, onProjectAutoStartChange }: {
+  projects: ProjectInfo[];
+  onProjectAutoStartChange: ProjectAutoStartChange;
+}) {
+  const { t, language, setLanguage } = useLocale();
   const [section, setSection] = useState<Section>("general");
   const content = useRef<HTMLElement>(null);
   const [paths, setPaths] = useState<{ appData: string; recipes: string } | null>(null);
   const [version, setVersion] = useState("");
-  const [recipeMsg, setRecipeMsg] = useState("");
+  const [recipeResult, setRecipeResult] = useState<number | "error" | null>(null);
+  const recipeMsg = recipeResult === "error"
+    ? t("Could not reload recipes.")
+    : recipeResult === null ? "" : t(recipeResult === 1 ? "1 recipe loaded." : "{count} recipes loaded.", { count: recipeResult });
   const [reloadingRecipes, setReloadingRecipes] = useState(false);
   const [zoom, setZoom] = useState(() => getSetting("uiZoom"));
   const [fileServer, setFileServer] = useState(() => getSetting("fileServerDefault"));
@@ -157,12 +256,12 @@ export default function SettingsPage() {
 
   const reloadRecipes = async () => {
     setReloadingRecipes(true);
-    setRecipeMsg("");
+    setRecipeResult(null);
     try {
       const count = await invoke<number>("reload_recipes");
-      setRecipeMsg(count === 1 ? "1 recipe loaded." : count + " recipes loaded.");
+      setRecipeResult(count);
     } catch {
-      setRecipeMsg("Could not reload recipes.");
+      setRecipeResult("error");
     } finally {
       setReloadingRecipes(false);
     }
@@ -171,8 +270,8 @@ export default function SettingsPage() {
   return (
     <div className="settings">
       <aside className="settings-sidebar">
-        <nav className="settings-nav" aria-label="Settings">
-          <div className="settings-nav-title">Settings</div>
+        <nav className="settings-nav" aria-label={t("Settings")}>
+          <div className="settings-nav-title">{t("Settings")}</div>
           {SECTIONS.map(([key, label, Icon]) => (
             <Button
               variant="ghost"
@@ -186,7 +285,7 @@ export default function SettingsPage() {
               }, { changed: section !== key })}
             >
               <Icon size={15} />
-              {label}
+              <span className="settings-nav-label">{t(label)}</span>
             </Button>
           ))}
         </nav>
@@ -195,32 +294,47 @@ export default function SettingsPage() {
       <main className="settings-content" aria-labelledby="settings-section" ref={content}>
         <div className="settings-panel">
           <h1 id="settings-section" className="settings-page-title">
-            {SECTIONS.find(([key]) => key === section)?.[1]}
+            {t(SECTIONS.find(([key]) => key === section)?.[1] ?? "Settings")}
           </h1>
 
           {section === "general" && (
             <SettingsGroup>
-              <SettingRow label="Text size" description="Scales the FoldDeck interface.">
-                <Segments label="Text size" value={String(zoom)} options={ZOOM_LEVELS} onChange={changeZoom} />
+              <SettingRow label={t("Language")}>
+                <ChoiceSelect label={t("Language")} className="settings-input" options={LANGUAGES} value={language} onChange={setLanguage} />
+              </SettingRow>
+              <SettingRow label={t("Text size")} description={t("Scales the FoldDeck interface.")}>
+                <Segments label={t("Text size")} value={String(zoom)} options={ZOOM_LEVELS} onChange={changeZoom} />
               </SettingRow>
               <SettingToggle
                 settingKey="logAutoScroll"
-                label="Auto-scroll logs"
-                description="Keep the latest line visible while a project runs."
+                label={t("Auto-scroll logs")}
+                description={t("Keep the latest line visible while a project runs.")}
               />
               <SettingToggle
                 settingKey="commandAuditConfirm"
-                label="Confirm flagged commands"
-                description="Ask before running a command flagged by the audit."
+                label={t("Confirm flagged commands")}
+                description={t("Ask before running a command flagged by the audit.")}
               />
             </SettingsGroup>
           )}
 
+          {section === "startup" && (
+            <>
+              <WindowsStartup />
+              <SettingsGroup title={t("Projects")}>
+                <p className="settings-desc">{t("Start selected projects whenever FoldDeck opens.")}</p>
+                {projects.length ? projects.map((project) => (
+                  <ProjectStartup key={project.id} project={project} onChange={onProjectAutoStartChange} />
+                )) : <p className="settings-desc">{t("Add a project to choose it here.")}</p>}
+              </SettingsGroup>
+            </>
+          )}
+
           {section === "terminal" && (
             <SettingsGroup>
-              <SettingRow label="Shell" description="Applies the next time a terminal opens.">
+              <SettingRow label={t("Shell")} description={t("Applies the next time a terminal opens.")}>
                 <ChoiceSelect
-                  label="Terminal shell"
+                  label={t("Terminal shell")}
                   className="settings-input"
                   value={shellCustom ? "__custom__" : termShell}
                   options={[...SHELL_PRESETS, ["__custom__", "Custom…"]]}
@@ -232,7 +346,7 @@ export default function SettingsPage() {
                 {shellCustom && (
                   <Input
                     className="settings-input"
-                    aria-label="Custom terminal shell"
+                    aria-label={t("Custom terminal shell")}
                     value={termShell}
                     onChange={(event) => changeTermShell(event.currentTarget.value)}
                     placeholder="powershell.exe"
@@ -240,9 +354,9 @@ export default function SettingsPage() {
                 )}
               </SettingRow>
 
-              <SettingRow label="Font size">
+              <SettingRow label={t("Font size")}>
                 <Segments
-                  label="Terminal font size"
+                  label={t("Terminal font size")}
                   value={sizeCustom ? "custom" : String(termSize)}
                   options={[...TERM_FONT_SIZES.map((value) => [String(value), value + "px"] as const), ["custom", "Custom"]]}
                   onChange={(value) => {
@@ -256,7 +370,7 @@ export default function SettingsPage() {
                       value={sizeDraft}
                       min={8}
                       max={32}
-                      aria-label="Custom font size"
+                      aria-label={t("Custom font size")}
                       onChange={(event) => setSizeDraft(event.currentTarget.value)}
                       onBlur={commitSize}
                       onKeyDown={(event) => {
@@ -268,9 +382,9 @@ export default function SettingsPage() {
                 )}
               </SettingRow>
 
-              <SettingRow label="Font family">
+              <SettingRow label={t("Font family")}>
                 <ChoiceSelect
-                  label="Terminal font"
+                  label={t("Terminal font")}
                   className="settings-input"
                   value={fontCustom ? "__custom__" : termFont}
                   options={[
@@ -288,7 +402,7 @@ export default function SettingsPage() {
                     value={termFont}
                     onChange={(event) => changeTermFont(event.currentTarget.value)}
                     placeholder='"JetBrains Mono", Consolas, monospace'
-                    aria-label="Custom font family"
+                    aria-label={t("Custom font family")}
                   />
                 )}
               </SettingRow>
@@ -297,14 +411,14 @@ export default function SettingsPage() {
 
           {section === "projects" && (
             <>
-              <SettingsGroup title="Git imports">
-                <SettingRow label="Clone directory" description="Leave blank to use the default clone directory.">
+              <SettingsGroup title={t("Git imports")}>
+                <SettingRow label={t("Clone directory")} description={t("Leave blank to use the default clone directory.")}>
                   <Input
                     className="settings-input"
                     value={gitDir}
                     placeholder={defaultGitDir || "Documents/GitHub"}
                     onChange={(event) => changeGitDir(event.currentTarget.value)}
-                    aria-label="Clone directory"
+                    aria-label={t("Clone directory")}
                   />
                   <div className="settings-btns">
                     <Button
@@ -315,22 +429,22 @@ export default function SettingsPage() {
                         if (typeof picked === "string") changeGitDir(picked);
                       }}
                     >
-                      <FolderOpen size={14} /> Browse
+                      <FolderOpen size={14} /> {t("Browse")}
                     </Button>
                     <Button size="sm" variant="ghost" isDisabled={!gitDir} onPress={() => changeGitDir("")}>
-                      Reset
+                      {t("Reset")}
                     </Button>
                   </div>
                 </SettingRow>
               </SettingsGroup>
 
-              <SettingsGroup title="File servers">
+              <SettingsGroup title={t("File servers")}>
                 <SettingRow
-                  label="Default for unrecognized folders"
-                  description={<>Built-in shows a file browser. Python runs <code>python -m http.server</code>. Existing projects keep their saved choice.</>}
+                  label={t("Default for unrecognized folders")}
+                  description={<Message source="Built-in opens a file browser. Python runs {command}." values={{ command: <code>python -m http.server</code> }} />}
                 >
                   <Segments
-                    label="File server default"
+                    label={t("File server default")}
                     value={fileServer}
                     options={FILE_SERVER_OPTIONS}
                     onChange={(value) => {
@@ -341,23 +455,23 @@ export default function SettingsPage() {
                 </SettingRow>
               </SettingsGroup>
 
-              <SettingsGroup title="Detection recipes">
+              <SettingsGroup title={t("Detection recipes")}>
                 <SettingRow
-                  label="Recipes folder"
+                  label={t("Recipes folder")}
                   description={
                     <>
-                      Add <code>*.yaml</code> files to recognize more project types.
+                      <Message source="Add {files} files to recognize more project types." values={{ files: <code>*.yaml</code> }} />
                       {paths && <code className="settings-path">{paths.recipes}</code>}
                     </>
                   }
                 >
                   <div className="settings-btns">
                     <Button size="sm" variant="secondary" isDisabled={!paths} onPress={() => paths && invoke("open_folder", { path: paths.recipes })}>
-                      <FolderOpen size={14} /> Open folder
+                      <FolderOpen size={14} /> {t("Open folder")}
                     </Button>
                     <Button size="sm" variant="ghost" isPending={reloadingRecipes} onPress={reloadRecipes}>
                       {reloadingRecipes ? <Spinner size="sm" /> : <RotateCcw size={14} />}
-                      Reload
+                      {t("Reload")}
                     </Button>
                   </div>
                   <span className={recipeMsg ? "settings-status" : "sr-only"} role="status">{recipeMsg}</span>
@@ -368,25 +482,25 @@ export default function SettingsPage() {
 
           {section === "about" && (
             <>
-              <SettingsGroup title="App data">
+              <SettingsGroup title={t("App data")}>
                 <SettingRow
-                  label="Storage folder"
+                  label={t("Storage folder")}
                   description={
                     <>
-                      Contains the project list and local app state.
+                      {t("Contains the project list and local app state.")}
                       {paths && <code className="settings-path">{paths.appData}</code>}
                     </>
                   }
                 >
                   <Button size="sm" variant="secondary" isDisabled={!paths} onPress={() => paths && invoke("open_folder", { path: paths.appData })}>
-                    <FolderOpen size={14} /> Open folder
+                    <FolderOpen size={14} /> {t("Open folder")}
                   </Button>
                 </SettingRow>
               </SettingsGroup>
-              <SettingsGroup title="About">
+              <SettingsGroup title={t("About")}>
                 <SettingRow
                   label={version ? "FoldDeck v" + version : "FoldDeck"}
-                  description="Run and monitor your projects from one workspace."
+                  description={t("Run and monitor your projects from one workspace.")}
                 >
                   <Button size="sm" variant="secondary" onPress={() => openUrl("https://github.com/Riyoway/FoldDeck")}>
                     <ExternalLink size={14} /> GitHub

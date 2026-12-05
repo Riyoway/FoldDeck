@@ -1,5 +1,6 @@
 import { ListBox, Select, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import type { ReactNode } from "react";
+import { useLocale } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Check, ChevronDown } from "./icons";
 
@@ -14,6 +15,7 @@ interface SelectionProps<T extends string> {
 }
 
 export function Segments<T extends string>({ label, value, options, onChange, className }: SelectionProps<T>) {
+  const { t } = useLocale();
   return (
     <ToggleButtonGroup
       aria-label={label}
@@ -29,8 +31,8 @@ export function Segments<T extends string>({ label, value, options, onChange, cl
       className={cn("segments", className)}
     >
       {options.map(([key, label, content]) => (
-        <ToggleButton id={key} key={key} variant="ghost" aria-label={label} isIconOnly={content != null}>
-          {content ?? label}
+        <ToggleButton id={key} key={key} variant="ghost" aria-label={t(label)} isIconOnly={content != null}>
+          {content ?? t(label)}
         </ToggleButton>
       ))}
     </ToggleButtonGroup>
@@ -38,6 +40,7 @@ export function Segments<T extends string>({ label, value, options, onChange, cl
 }
 
 export function ChoiceSelect<T extends string>({ label, value, options, onChange, className, leading }: SelectionProps<T> & { leading?: ReactNode }) {
+  const { t } = useLocale();
   return (
     <Select
       aria-label={label}
@@ -56,8 +59,8 @@ export function ChoiceSelect<T extends string>({ label, value, options, onChange
       <Select.Popover>
         <ListBox>
           {options.map(([key, label, content]) => (
-            <ListBox.Item key={key} id={key} textValue={label}>
-              {content ?? label}
+            <ListBox.Item key={key} id={key} textValue={t(label)}>
+              {content ?? t(label)}
               <ListBox.ItemIndicator><Check size={14} /></ListBox.ItemIndicator>
             </ListBox.Item>
           ))}

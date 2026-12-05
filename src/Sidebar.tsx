@@ -1,3 +1,4 @@
+import { useLocale } from "@/i18n";
 import Hint from "@/components/hint";
 import { Button } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
@@ -29,13 +30,14 @@ interface Props {
 }
 
 function RowInner({ project, running }: { project: ProjectInfo; running: boolean }) {
+  const { t } = useLocale();
   return (
     <>
       <span className={`st ${running ? "st-on" : ""}`} />
       <ProjectIcon project={project} size={14} />
       <span className="row-name">{project.name}</span>
       {project.warnings.length > 0 && (
-        <span className="row-warn" title={`${project.warnings.length} warning(s)`}>
+        <span className="row-warn" title={t("{count} warnings", { count: project.warnings.length })}>
           {project.warnings.length}
         </span>
       )}
@@ -65,6 +67,7 @@ function ProjectRow({
   menuItems: MenuItem[];
   onMove: (delta: number) => void;
 }) {
+  const { t } = useLocale();
   const controls = useDragControls();
   return (
     <ContextMenu items={menuItems}>
@@ -78,12 +81,12 @@ function ProjectRow({
       onDragEnd={onDragEnd}
 
     >
-      <Hint text="Drag or use the arrow keys to reorder"><Button
+      <Hint text={t("Drag or use the arrow keys to reorder")}><Button
         size="sm"
         isIconOnly
         variant="ghost"
         className="grip"
-        aria-label={"Reorder " + project.name}
+        aria-label={t("Reorder {name}", { name: project.name })}
         onPointerDown={(e) => {
           e.stopPropagation();
           if (e.button === 0) controls.start(e);
@@ -117,6 +120,7 @@ export default function Sidebar({
   projectMenuItems,
   backgroundMenuItems,
 }: Props) {
+  const { t } = useLocale();
   const [order, setOrder] = useState<string[]>(() => projects.map((p) => p.id));
   const runningCount = projects.filter((p) => statuses[p.id]?.running).length;
   const [query, setQuery] = useState("");
@@ -189,14 +193,14 @@ export default function Sidebar({
     return (
       <ContextMenu items={backgroundMenuItems}>
       <aside id="project-sidebar" className="sidebar sidebar-rail">
-        <Hint text="Dashboard"><Button variant="ghost" size="sm" aria-label="Dashboard" isIconOnly
+        <Hint text={t("Dashboard")}><Button variant="ghost" size="sm" aria-label={t("Dashboard")} isIconOnly
           className={`rail-item ${selectedId === null && topView === "dashboard" ? "rail-selected" : ""}`}
           aria-current={selectedId === null && topView === "dashboard" ? "page" : undefined}
           onPress={onSelectDashboard}
         >
           <LayoutDashboard size={18} />
         </Button></Hint>
-        <Hint text="Monitor"><Button variant="ghost" size="sm" aria-label="Monitor" isIconOnly
+        <Hint text={t("Monitor")}><Button variant="ghost" size="sm" aria-label={t("Monitor")} isIconOnly
           className={`rail-item ${selectedId === null && topView === "monitor" ? "rail-selected" : ""}`}
           aria-current={selectedId === null && topView === "monitor" ? "page" : undefined}
           onPress={onSelectMonitor}
@@ -236,21 +240,21 @@ export default function Sidebar({
         onPress={onSelectDashboard}
       >
         <LayoutDashboard size={14} />
-        <span className="row-name">Dashboard</span>
+        <span className="row-name">{t("Dashboard")}</span>
       </Button>
       <Button size="sm" variant="ghost"
         className={`row row-nav ${selectedId === null && topView === "monitor" ? "row-selected" : ""}`}
-        aria-label="Monitor"
+        aria-label={t("Monitor")}
         aria-current={selectedId === null && topView === "monitor" ? "page" : undefined}
         onPress={onSelectMonitor}
       >
         <Activity size={14} />
-        <span className="row-name">Monitor</span>
+        <span className="row-name">{t("Monitor")}</span>
         {runningCount > 0 && <span className="counter">{runningCount}</span>}
       </Button>
 
       {projects.length === 0 ? (
-        <Empty className="sidebar-empty"><EmptyDescription>Drop a folder anywhere, or choose Projects → Add folder.</EmptyDescription></Empty>
+        <Empty className="sidebar-empty"><EmptyDescription>{t("Drop a folder anywhere, or choose Projects → Add folder.")}</EmptyDescription></Empty>
       ) : (
         <div className="sidebar-list">
           {projects.length > 6 && (
@@ -259,10 +263,10 @@ export default function Sidebar({
           {query ? (
             <>
               <div className="group-label">
-                Results <span className="counter">{filtered.length}</span>
+                {t("Results")} <span className="counter">{filtered.length}</span>
               </div>
               {filtered.length === 0 ? (
-                <Empty className="sidebar-empty"><EmptyDescription>No matches.</EmptyDescription></Empty>
+                <Empty className="sidebar-empty"><EmptyDescription>{t("No matches.")}</EmptyDescription></Empty>
               ) : (
                 filtered.map((id) => plainRow(id))
               )}
@@ -272,13 +276,13 @@ export default function Sidebar({
               {pinnedIds.length > 0 && (
                 <>
                   <div className="group-label">
-                    <Pin size={11} /> Pinned <span className="counter">{pinnedIds.length}</span>
+                    <Pin size={11} /> {t("Pinned")} <span className="counter">{pinnedIds.length}</span>
                   </div>
                   {pinnedIds.map((id) => plainRow(id))}
                 </>
               )}
               <div className="group-label">
-                Projects <span className="counter">{restIds.length}</span>
+                {t("Projects")} <span className="counter">{restIds.length}</span>
               </div>
               <Reorder.Group
                 axis="y"

@@ -28,6 +28,8 @@ struct StoredProject {
     file_server: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pinned: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    auto_start: bool,
 }
 
 pub struct AppState {
@@ -68,16 +70,21 @@ fn load_store(store: &Path) -> Vec<StoredProject> {
                     port: None,
                     file_server: None,
                     pinned: false,
+                    auto_start: false,
                 })
                 .collect()
         })
         .unwrap_or_default()
 }
 
-fn save_store(store: &Path, projects: &[StoredProject]) {
-    if let Ok(json) = serde_json::to_string_pretty(projects) {
-        let _ = std::fs::write(store, json);
+fn save_store(store: &Path, projects: &[StoredProject]) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(projects).map_err(|error| error.to_string())?;
+    let temp = store.with_extension(format!("{}.tmp", std::process::id()));
+    let result = std::fs::write(&temp, json).and_then(|()| std::fs::rename(&temp, store));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
     }
+    result.map_err(|error| format!("Could not save projects. {error}"))
 }
 
 fn find_stored(state: &tauri::State<AppState>, id: &str) -> Result<StoredProject, String> {
@@ -107,6 +114,7 @@ fn project_info_with(stored: &StoredProject, recipes: &[recipes::Recipe]) -> Pro
     }
     info.file_server = stored.file_server.clone();
     info.pinned = stored.pinned;
+    info.auto_start = stored.auto_start;
     if info.kind == "unknown" && info.file_server.is_some() && info.framework.is_none() {
         info.framework = Some("File Server".into());
     }
@@ -147,8 +155,12 @@ fn add_project(path: String, state: tauri::State<AppState>) -> Result<ProjectInf
             port: None,
             file_server: None,
             pinned: false,
+            auto_start: false,
         });
-        save_store(&state.store_path, &projects);
+        if let Err(error) = save_store(&state.store_path, &projects) {
+            projects.pop();
+            return Err(error);
+        }
     }
     Ok(detect(&path))
 }
@@ -159,7 +171,7 @@ fn remove_project(id: String, state: tauri::State<AppState>) {
     state.terminals.close(&id);
     let mut projects = state.projects.lock().unwrap();
     projects.retain(|p| project_id(&p.path) != id);
-    save_store(&state.store_path, &projects);
+    let _ = save_store(&state.store_path, &projects);
 }
 
 #[tauri::command]
@@ -172,7 +184,7 @@ fn reorder_projects(ids: Vec<String>, state: tauri::State<AppState>) {
             .position(|id| *id == project_id(&p.path))
             .unwrap_or(usize::MAX)
     });
-    save_store(&state.store_path, &projects);
+    let _ = save_store(&state.store_path, &projects);
 }
 
 fn update_stored(
@@ -181,12 +193,16 @@ fn update_stored(
     f: impl FnOnce(&mut StoredProject),
 ) -> Result<(), String> {
     let mut projects = state.projects.lock().unwrap();
-    let stored = projects
-        .iter_mut()
-        .find(|p| project_id(&p.path) == id)
+    let index = projects
+        .iter()
+        .position(|p| project_id(&p.path) == id)
         .ok_or("Unknown project.")?;
-    f(stored);
-    save_store(&state.store_path, &projects);
+    let previous = projects[index].clone();
+    f(&mut projects[index]);
+    if let Err(error) = save_store(&state.store_path, &projects) {
+        projects[index] = previous;
+        return Err(error);
+    }
     Ok(())
 }
 
@@ -227,17 +243,65 @@ fn set_pinned(id: String, pinned: bool, state: tauri::State<AppState>) -> Result
 }
 
 #[tauri::command]
-fn set_file_server(
+fn set_project_auto_start(
     id: String,
-    mode: Option<String>,
+    enabled: bool,
     state: tauri::State<AppState>,
 ) -> Result<(), String> {
-    if let Some(m) = &mode {
-        if m != "builtin" && m != "python" {
-            return Err(format!("Unknown file server mode: {}", m));
-        }
+    update_stored(&state, &id, |project| project.auto_start = enabled)
+}
+
+#[tauri::command]
+fn get_launch_on_login(app: tauri::AppHandle) -> Result<Option<bool>, String> {
+    #[cfg(windows)]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        app.autolaunch().is_enabled().map(Some).map_err(|error| error.to_string())
     }
-    update_stored(&state, &id, |p| p.file_server = mode)
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+fn set_launch_on_login(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        let launcher = app.autolaunch();
+        if enabled {
+            launcher.enable()
+        } else {
+            launcher.disable()
+        }
+        .map_err(|error| error.to_string())?;
+        launcher.is_enabled().map_err(|error| error.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, enabled);
+        Err("Windows sign-in settings are unavailable.".into())
+    }
+}
+
+fn run_file_server(
+    app: &tauri::AppHandle,
+    manager: &ProcessManager,
+    info: &ProjectInfo,
+    port: Option<u16>,
+    mode: &str,
+) -> Result<(), String> {
+    match mode {
+        "builtin" => manager.start_static(app, info, port),
+        "python" => {
+            let port = port.unwrap_or(8000);
+            let cmd = format!("python -m http.server {port} --bind 127.0.0.1");
+            manager.start(app, info, &cmd, &[])
+        }
+        other => Err(format!("Unknown file server mode: {other}")),
+    }
 }
 
 /// Serves an unrecognized folder as a file server (built-in listing server or
@@ -249,18 +313,13 @@ fn start_file_server(
     app: tauri::AppHandle,
     state: tauri::State<AppState>,
 ) -> Result<(), String> {
+    if mode != "builtin" && mode != "python" {
+        return Err(format!("Unknown file server mode: {mode}"));
+    }
     update_stored(&state, &id, |p| p.file_server = Some(mode.clone()))?;
     let stored = find_stored(&state, &id)?;
     let info = project_info(&state, &stored);
-    match mode.as_str() {
-        "builtin" => state.manager.start_static(&app, &info),
-        "python" => {
-            let port = stored.port.unwrap_or(8000);
-            let cmd = format!("python -m http.server {} --bind 127.0.0.1", port);
-            state.manager.start(&app, &info, &cmd, &[])
-        }
-        other => Err(format!("Unknown file server mode: {}", other)),
-    }
+    run_file_server(&app, &state.manager, &info, stored.port, &mode)
 }
 
 #[derive(Serialize)]
@@ -300,9 +359,9 @@ fn get_ports_overview(state: tauri::State<AppState>) -> Vec<PortInfo> {
             let info = project_info(&state, sp);
             let status = state.manager.status(&info.id);
             // Prefer the live port parsed from the detected URL while running.
-            let live_port = status.url.as_deref().and_then(|u| {
-                u.rsplit(':').next().and_then(|p| p.parse::<u16>().ok())
-            });
+            let live_port = status.url.as_deref()
+                .and_then(|url| tauri::Url::parse(url).ok())
+                .and_then(|url| url.port_or_known_default());
             let port = live_port.or(info.default_port)?;
             let busy = status.running
                 || std::net::TcpListener::bind(("127.0.0.1", port)).is_err();
@@ -326,19 +385,21 @@ fn start_project(
 ) -> Result<(), String> {
     let stored = find_stored(&state, &id)?;
     let info = project_info(&state, &stored);
-    if info.kind == "static-site" && info.start_command.is_none() {
-        return state.manager.start_static(&app, &info);
-    }
-    let cmd = info
-        .start_command
-        .clone()
-        .ok_or("No start command detected for this project.")?;
-    // ponytail: PORT env covers Next/Express/most Node servers; Vite needs --port.
+    let Some(cmd) = info.start_command.as_deref() else {
+        if info.kind == "static-site" {
+            return state.manager.start_static(&app, &info, stored.port);
+        }
+        if let ("unknown", Some(mode)) = (info.kind.as_str(), stored.file_server.as_deref()) {
+            return run_file_server(&app, &state.manager, &info, stored.port, mode);
+        }
+        return Err("No start command detected for this project.".into());
+    };
+    // Servers such as Next.js use PORT; Vite requires a command-line flag.
     let envs: Vec<(String, String)> = stored
         .port
         .map(|p| vec![("PORT".to_string(), p.to_string())])
         .unwrap_or_default();
-    state.manager.start(&app, &info, &cmd, &envs)
+    state.manager.start(&app, &info, cmd, &envs)
 }
 
 #[tauri::command]
@@ -654,11 +715,6 @@ fn terminal_input(id: String, data: Vec<u8>, state: tauri::State<AppState>) -> R
 #[tauri::command]
 fn terminal_resize(id: String, cols: u16, rows: u16, state: tauri::State<AppState>) {
     state.terminals.resize(&id, cols, rows);
-}
-
-#[tauri::command]
-fn terminal_close(id: String, state: tauri::State<AppState>) {
-    state.terminals.close(&id);
 }
 
 #[derive(Serialize)]
@@ -1007,7 +1063,17 @@ fn read_doc_image(id: String, path: String, state: tauri::State<AppState>) -> Re
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_autostart::Builder::new().build());
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -1039,7 +1105,9 @@ pub fn run() {
             set_project_name,
             set_project_port,
             set_pinned,
-            set_file_server,
+            set_project_auto_start,
+            get_launch_on_login,
+            set_launch_on_login,
             start_file_server,
             get_request_stats,
             get_ports_overview,
@@ -1076,8 +1144,7 @@ pub fn run() {
             git_import,
             terminal_open,
             terminal_input,
-            terminal_resize,
-            terminal_close
+            terminal_resize
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -1105,6 +1172,36 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_auto_start_is_opt_in_and_persists() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("folddeck-startup-{unique}"));
+        std::fs::create_dir(&dir).unwrap();
+        let store = dir.join("projects.json");
+
+        std::fs::write(&store, r#"["Legacy folder"]"#).unwrap();
+        assert!(!load_store(&store)[0].auto_start);
+
+        std::fs::write(&store, r#"[{"path":"Project folder","name":"My Project"}]"#).unwrap();
+        let mut projects = load_store(&store);
+        assert!(!projects[0].auto_start);
+        projects[0].auto_start = true;
+        save_store(&store, &projects).unwrap();
+        let saved = load_store(&store);
+        assert!(saved[0].auto_start);
+        assert_eq!(saved[0].name.as_deref(), Some("My Project"));
+
+        projects[0].auto_start = false;
+        save_store(&store, &projects).unwrap();
+        assert!(!load_store(&store)[0].auto_start);
+
+        std::fs::remove_file(store).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn cgnat_and_private_wan_ips_are_unreachable() {

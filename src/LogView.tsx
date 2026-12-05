@@ -1,3 +1,4 @@
+import { useLocale } from "@/i18n";
 import { useMemo, type ReactNode } from "react";
 
 // ANSI SGR foreground palette, tuned to the GitHub-dark terminal look.
@@ -85,10 +86,11 @@ function parseAnsi(raw: string): ReactNode[] {
 }
 
 export default function LogView({ lines }: { lines: string[] }) {
+  const { t } = useLocale();
   const nodes = useMemo(() => parseAnsi(lines.join("\n")), [lines]);
   return (
     <pre className="log-pre">
-      {lines.length ? nodes : "No output yet. Press Start to run this project."}
+      {lines.length ? nodes : t("No output yet.")}
     </pre>
   );
 }

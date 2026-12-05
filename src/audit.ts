@@ -10,7 +10,8 @@ export async function confirmCommandAudit(command: string, confirmAction: Confir
   return confirmAction({
     title: "Command audit warning",
     description: "Only run this if you trust the project.",
-    details: [command, "", ...findings.map((finding) => "- " + finding)].join("\n"),
+    details: command,
+    findings,
     action: "Run anyway",
   });
 }

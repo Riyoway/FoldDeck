@@ -10,9 +10,7 @@ pub struct DoctorReport {
     pub warnings: Vec<String>,
 }
 
-/// Static pattern scan of a command line before it runs.
-/// ponytail: substring heuristics, not a shell parser, good enough for a
-/// "look before you run someone else's start script" warning.
+/// Flags known substrings in a command without parsing shell syntax.
 pub fn audit_command(command: &str) -> Vec<String> {
     let c = command.to_lowercase();
     let mut findings = Vec::new();

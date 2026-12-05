@@ -1,3 +1,4 @@
+import { useLocale } from "@/i18n";
 import { Alert, Button, Input, Label, Modal, Spinner, TextField } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -12,6 +13,7 @@ interface Props {
 }
 
 export default function GitImportModal({ open, onClose, onImported }: Props) {
+  const { t } = useLocale();
   const [url, setUrl] = useState("");
   const [destDir, setDestDir] = useState("");
   const [log, setLog] = useState<string[]>([]);
@@ -72,13 +74,13 @@ export default function GitImportModal({ open, onClose, onImported }: Props) {
       >
         <Modal.Container size="lg" placement="center">
           <Modal.Dialog>
-            {!busy && <Button slot="close" size="sm" isIconOnly variant="ghost" className="dialog-close" aria-label="Close"><X size={16} /></Button>}
+            {!busy && <Button slot="close" size="sm" isIconOnly variant="ghost" className="dialog-close" aria-label={t("Close")}><X size={16} /></Button>}
             <Modal.Header>
-              <Modal.Heading className="modal-head-hero"><GitBranch size={16} /> Import from Git</Modal.Heading>
+              <Modal.Heading className="modal-head-hero"><GitBranch size={16} /> {t("Import from Git")}</Modal.Heading>
             </Modal.Header>
             <Modal.Body>
               <TextField value={url} onChange={setUrl} isDisabled={busy}>
-                <Label>Repository URL</Label>
+                <Label>{t("Repository URL")}</Label>
                 <Input
                   placeholder="https://github.com/user/repo.git"
                   autoFocus
@@ -86,21 +88,20 @@ export default function GitImportModal({ open, onClose, onImported }: Props) {
                 />
               </TextField>
               <p className="dim git-dest">
-            Clones into <code className="inline-code">{destDir || "…"}</code>, change it in
-            Settings → Projects → Git imports.
-          </p>
-          {error && <Alert status="danger"><Alert.Content><Alert.Description>{error}</Alert.Description></Alert.Content></Alert>}
+                {t("Clone destination")} <code className="inline-code">{destDir || "…"}</code>. {t("Change the default in Settings → Projects → Git imports.")}
+              </p>
+          {error && <Alert status="danger"><Alert.Content><Alert.Description>{t(error)}</Alert.Description></Alert.Content></Alert>}
           {(busy || log.length > 0) && (
             <pre className="git-log" ref={logRef}>
-              {log.join("\n") || "Starting clone…"}
+              {log.join("\n") || t("Starting clone…")}
             </pre>
           )}
         </Modal.Body>
             <Modal.Footer>
-              <Button variant="secondary" onPress={onClose} isDisabled={busy}>Cancel</Button>
+              <Button variant="secondary" onPress={onClose} isDisabled={busy}>{t("Cancel")}</Button>
               <Button variant="primary" onPress={doImport} isDisabled={!url.trim()} isPending={busy}>
                 {busy && <Spinner size="sm" />}
-                {busy ? "Cloning…" : "Clone & add"}
+                {busy ? t("Cloning…") : t("Clone & add")}
               </Button>
             </Modal.Footer>
           </Modal.Dialog>

@@ -104,7 +104,6 @@ fn now_secs() -> u64 {
 }
 
 /// Values of secret-looking keys from every env file in the project.
-/// ponytail: masks known env values only; generic token-pattern scan can come later.
 fn collect_secrets(project: &ProjectInfo) -> Vec<String> {
     let mut secrets = Vec::new();
     for f in &project.env_files {
@@ -235,6 +234,17 @@ fn extract_network_url(line: &str) -> Option<String> {
 struct LogEvent {
     id: String,
     line: String,
+}
+
+fn bind_static_listener(port: Option<u16>) -> Result<std::net::TcpListener, String> {
+    let requested_port = port.unwrap_or(0);
+    std::net::TcpListener::bind(("127.0.0.1", requested_port)).map_err(|error| {
+        if requested_port != 0 && error.kind() == std::io::ErrorKind::AddrInUse {
+            format!("Port {requested_port} is already in use.")
+        } else {
+            error.to_string()
+        }
+    })
 }
 
 impl ProcessManager {
@@ -377,14 +387,19 @@ impl ProcessManager {
     }
 
     /// Runs an in-process static file server as a "running project".
-    pub fn start_static(&self, app: &AppHandle, project: &ProjectInfo) -> Result<(), String> {
+    pub fn start_static(
+        &self,
+        app: &AppHandle,
+        project: &ProjectInfo,
+        port: Option<u16>,
+    ) -> Result<(), String> {
         let mut projects = self.projects.lock().unwrap();
         let runtime = projects.entry(project.id.clone()).or_default();
         if runtime.proc.is_some() {
             return Err("Project is already running.".into());
         }
 
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+        let listener = bind_static_listener(port)?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let url = format!("http://localhost:{}", port);
         let stop = Arc::new(AtomicBool::new(false));
@@ -572,6 +587,19 @@ impl ProcessManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn static_server_respects_an_explicit_port() {
+        let listener = bind_static_listener(None).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert_eq!(
+            bind_static_listener(Some(port)).unwrap_err(),
+            format!("Port {port} is already in use.")
+        );
+        drop(listener);
+        let bound = bind_static_listener(Some(port)).unwrap();
+        assert_eq!(bound.local_addr().unwrap().port(), port);
+    }
 
     #[test]
     fn masks_secret_values() {

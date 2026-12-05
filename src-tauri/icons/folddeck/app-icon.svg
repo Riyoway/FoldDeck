@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="46 51 416 416">
+  <title>FoldDeck</title>
+  <defs>
+    <path id="folder" d="M117 94H208C224 94 234 100 243 115L253 132C257 139 263 142 272 142H391C419 142 441 164 441 192V373C441 402 419 424 391 424H117C89 424 67 402 67 373V145C67 117 89 94 117 94Z"/>
+    <clipPath id="folder-face">
+      <use href="#folder"/>
+    </clipPath>
+  </defs>
+  <use href="#folder" fill="#25272B"/>
+  <path d="M296 137H446V280Z" fill="#AEB5BF" clip-path="url(#folder-face)"/>
+  <use href="#folder" fill="none" stroke="#52565E" stroke-width="10"/>
+  <path d="M150 207H197L258 280L195 355H147L211 280Z" fill="#ECEEF1"/>
+  <path d="M259 321H342V348H259Z" fill="#3FB950"/>
+</svg>

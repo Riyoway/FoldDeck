@@ -1,6 +1,17 @@
 const KEY = "folddeck-settings";
 
+export const LANGUAGES = [
+  ["en", "English"],
+  ["ja", "日本語"],
+  ["zh-CN", "简体中文"],
+  ["ko", "한국어"],
+  ["ru", "Русский"],
+] as const;
+
+export type Language = (typeof LANGUAGES)[number][0];
+
 type Settings = {
+  language: Language;
   commandAuditConfirm: boolean;
   logAutoScroll: boolean;
   uiZoom: number;
@@ -18,6 +29,7 @@ type Settings = {
 };
 
 const DEFAULTS: Settings = {
+  language: "en",
   commandAuditConfirm: true,
   logAutoScroll: true,
   uiZoom: 1,
@@ -32,7 +44,6 @@ const DEFAULTS: Settings = {
   dashDensity: "comfortable",
 };
 
-/** ponytail: CSS `zoom` is non-standard but WebView2 is Chromium, scales everything uniformly. */
 export function applyUiZoom(): void {
   (document.body.style as CSSStyleDeclaration & { zoom: string }).zoom = String(getSetting("uiZoom"));
 }

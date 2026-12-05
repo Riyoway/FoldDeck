@@ -1,3 +1,4 @@
+import { Message, useLocale } from "@/i18n";
 import Hint from "@/components/hint";
 import { Alert, Button, Input, Label, Link, Spinner } from "@heroui/react";
 import { useCallback, useEffect, useState } from "react";
@@ -36,16 +37,15 @@ interface ExposeStatus {
 }
 
 function FallbackBlock({ port }: { port: number }) {
+  const { t } = useLocale();
   return (
     <div className="mc-fallback">
-      <div className="mc-fallback-title">Use a tunnel instead, no router setup, and it hides your home IP.</div>
+      <div className="mc-fallback-title">{t("Use a tunnel to share your server without changing router settings or revealing your home IP.")}</div>
       <p className="dim">
-        A tunnel like{" "}
-        <Link href="https://playit.gg" onClick={(e) => { e.preventDefault(); void openUrl("https://playit.gg"); }}>
-          playit.gg
-        </Link>{" "}
-        gives players a public address that works even behind CGNAT: install it, point it at port{" "}
-        {port}, and share the address it prints, friends join with unmodified Minecraft.
+        <Message source="A tunnel like {link} supplies a public address that works behind CGNAT. Set it to port {port}, then share the public address with your friends." values={{
+          link: <Link href="https://playit.gg" onClick={(e) => { e.preventDefault(); void openUrl("https://playit.gg"); }}>playit.gg</Link>,
+          port,
+        }} />
       </p>
     </div>
   );
@@ -62,6 +62,7 @@ function ExposeSection({
   lanIp: string | null;
   props: PropEntry[] | null;
 }) {
+  const { t } = useLocale();
   const [state, setState] = useState<"idle" | "opening" | "open" | "cgnat" | "unsupported" | "error">("idle");
   const [result, setResult] = useState<ExposeResult | null>(null);
   const [addr, setAddr] = useState("");
@@ -121,12 +122,12 @@ function ExposeSection({
 
   return (
     <div className="mc-expose">
-      <div className="mc-props-head">Expose to internet</div>
+      <div className="mc-props-head">{t("Expose to internet")}</div>
 
       {warnings.length > 0 && (
         <ul className="mc-warn-list">
           {warnings.map((w, i) => (
-            <li key={i} className="warn-text">{w}</li>
+            <li key={i} className="warn-text">{t(w)}</li>
           ))}
         </ul>
       )}
@@ -134,13 +135,12 @@ function ExposeSection({
       {state === "idle" && (
         <>
           <p className="dim">
-            Opens port {port} on your router via UPnP so friends outside your network can join. Your
-            public IP becomes visible to players.
+            {t("UPnP opens port {port} on your router so people outside your network can join. Players can see your public IP.", { port })}
           </p>
           <div className="mc-actions">
             <Button variant="primary" onPress={open}>
               <Globe size={15} />
-              Expose to internet
+              {t("Expose to internet")}
             </Button>
           </div>
         </>
@@ -149,39 +149,36 @@ function ExposeSection({
       {state === "opening" && (
         <div className="mc-actions">
           <Button variant="primary" isPending>
-            <Spinner size="sm" />Opening port {port}…</Button>
+            <Spinner size="sm" />{t("Opening port {port}…", { port })}</Button>
         </div>
       )}
 
       {state === "open" && (
         <>
           <p className="ok-text mc-icon-line">
-            <ShieldCheck size={15} /> Open. Internet players can join.
+            <ShieldCheck size={15} /> {t("Open. Internet players can join.")}
           </p>
           <ConnectAddress label="Internet" addr={addr} />
           <ConnectAddress label="LAN" addr={`${lanIp ?? "your-lan-ip"}:${port}`} />
           <p className="dim mc-note">
-            Testing this public address from your own network may fail (router hairpin) even when
-            outside players connect fine, ask a friend to test.
+            {t("Testing this public address from your own network may fail even when outside players can connect. Ask a friend to test.")}
           </p>
           {result?.permanent && (
             <p className="dim mc-note">
-              This router only supports permanent mappings; it's removed when you stop exposing or
-              quit FoldDeck.
+              {t("This router only supports permanent mappings. FoldDeck removes the mapping when you stop exposing the server or quit.")}
             </p>
           )}
           <div className="mc-actions">
             <Button variant="secondary" onPress={firewall}>
               <ShieldAlert size={15} />
-              Allow in Windows Firewall
+              {t("Allow in Windows Firewall")}
             </Button>
             <Button variant="danger-soft" onPress={close}>
-              Stop exposing
+              {t("Stop exposing")}
             </Button>
           </div>
           <p className="dim mc-note">
-            Forwarding the router port isn't always enough, Windows must also allow it inbound
-            (approve Java's prompt, or click the button above).
+            {t("Windows must also allow incoming connections. Approve the Java prompt or select Allow in Windows Firewall above.")}
           </p>
         </>
       )}
@@ -189,37 +186,36 @@ function ExposeSection({
       {state === "cgnat" && (
         <>
           <p className="warn-text mc-icon-line">
-            <ShieldAlert size={15} /> Your router is behind carrier-grade NAT (WAN IP{" "}
-            {result?.wanIp}), so port forwarding can't make this server reachable.
+            <ShieldAlert size={15} /> {t("Your router is behind carrier-grade NAT (WAN IP {ip}). Port forwarding cannot make the server reachable.", { ip: result?.wanIp ?? "–" })}
           </p>
           <FallbackBlock port={port} />
           <div className="mc-actions">
-            <Button variant="secondary" onPress={() => setState("idle")}>Back</Button>
+            <Button variant="secondary" onPress={() => setState("idle")}>{t("Back")}</Button>
           </div>
         </>
       )}
 
       {state === "unsupported" && (
         <>
-          <p className="warn-text">Automatic port setup unavailable. UPnP is off or unsupported on your router.</p>
+          <p className="warn-text">{t("Automatic port setup unavailable. UPnP is off or unsupported on your router.")}</p>
           <div className="info-table mc-manual">
-            <div className="info-row"><span className="info-key">protocol</span><span className="info-val">TCP</span></div>
-            <div className="info-row"><span className="info-key">port (ext + int)</span><span className="info-val">{port}</span></div>
-            <div className="info-row"><span className="info-key">internal IP</span><span className="info-val">{lanIp ?? "your-lan-ip"}</span></div>
+            <div className="info-row"><span className="info-key">{t("protocol")}</span><span className="info-val">TCP</span></div>
+            <div className="info-row"><span className="info-key">{t("port (ext + int)")}</span><span className="info-val">{port}</span></div>
+            <div className="info-row"><span className="info-key">{t("internal IP")}</span><span className="info-val">{lanIp ?? "your-lan-ip"}</span></div>
           </div>
-          <p className="dim mc-note">Forward this in your router's admin page, or:</p>
+          <p className="dim mc-note">{t("Set up port forwarding on your router or use a tunnel.")}</p>
           <FallbackBlock port={port} />
           <div className="mc-actions">
-            <Button variant="secondary" onPress={open}>Try UPnP again</Button>
+            <Button variant="secondary" onPress={open}>{t("Try UPnP again")}</Button>
           </div>
         </>
       )}
 
       {state === "error" && (
         <>
-          <p className="warn-text">{err}</p>
+          <p className="warn-text">{t(err)}</p>
           <div className="mc-actions">
-            <Button variant="secondary" onPress={open}>Try again</Button>
+            <Button variant="secondary" onPress={open}>{t("Try again")}</Button>
           </div>
         </>
       )}
@@ -230,6 +226,8 @@ function ExposeSection({
 const MEM_PRESETS = ["1G", "2G", "4G", "6G", "8G"];
 
 function ConnectAddress({ label, addr }: { label: string; addr: string }) {
+  const { t } = useLocale();
+  const name = t(label);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   useEffect(() => {
@@ -247,15 +245,15 @@ function ConnectAddress({ label, addr }: { label: string; addr: string }) {
     }
   };
 
-  const feedback = copyState === "copied" ? "Copied" : copyState === "failed" ? "Copy failed" : "";
+  const feedback = copyState === "copied" ? t("Copied") : copyState === "failed" ? t("Copy failed") : "";
 
   return (
     <div className="mc-connection">
-      <span className="mc-connection-label">{label}</span>
+      <span className="mc-connection-label">{name}</span>
       <div className="mc-connection-value">
         <code className="mc-address">{addr}</code>
-        <Hint text={feedback || "Copy address"}>
-          <Button variant="ghost" size="sm" aria-label={`Copy ${label} address`} isIconOnly onPress={copyAddress}>
+        <Hint text={feedback || t("Copy address")}>
+          <Button variant="ghost" size="sm" aria-label={t("Copy {label} address", { label: name })} isIconOnly onPress={copyAddress}>
             {copyState === "copied" ? <Check size={14} /> : copyState === "failed" ? <ShieldAlert size={14} /> : <Copy size={14} />}
           </Button>
         </Hint>
@@ -274,6 +272,7 @@ export default function MinecraftPanel({
   onStart: () => void;
   onChanged: () => void;
 }) {
+  const { t } = useLocale();
   const [info, setInfo] = useState<McInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [props, setProps] = useState<PropEntry[] | null>(null);
@@ -318,38 +317,38 @@ export default function MinecraftPanel({
     }
   };
 
-  if (error) return <Alert status="danger"><Alert.Content><Alert.Description>{error}</Alert.Description></Alert.Content></Alert>;
-  if (!info) return <div className="info-table loading-state" role="status"><Spinner size="sm" /> Loading…</div>;
+  if (error) return <Alert status="danger"><Alert.Content><Alert.Description>{t(error)}</Alert.Description></Alert.Content></Alert>;
+  if (!info) return <div className="info-table loading-state" role="status"><Spinner size="sm" /> {t("Loading…")}</div>;
 
   return (
     <div className="info-table mc-panel">
       <section className="mc-connections" aria-labelledby="mc-connections-heading">
-        <h2 id="mc-connections-heading" className="mc-props-head">Connections</h2>
+        <h2 id="mc-connections-heading" className="mc-props-head">{t("Connections")}</h2>
         <ConnectAddress label="This PC" addr={`localhost:${info.port}`} />
         {info.lanIp && <ConnectAddress label="LAN" addr={`${info.lanIp}:${info.port}`} />}
       </section>
 
       <dl>
         <div className="info-row">
-          <dt className="info-key">Server JAR</dt>
-          <dd className="info-val">{info.jar ?? "No server JAR found"}</dd>
+          <dt className="info-key">{t("Server JAR")}</dt>
+          <dd className="info-val">{info.jar ?? t("No server JAR found")}</dd>
         </div>
         <div className="info-row">
-          <dt className="info-key">Port</dt>
+          <dt className="info-key">{t("Port")}</dt>
           <dd className="info-val"><code>{info.port}</code></dd>
         </div>
         {info.jar && (
           <div className="info-row">
-            <dt className="info-key">Memory (RAM)</dt>
+            <dt className="info-key">{t("Memory (RAM)")}</dt>
             <dd className="info-val mc-mem">
-              <Segments label="Memory presets" value={mem} options={MEM_PRESETS.map((preset) => [preset, preset])} onChange={applyMemory} />
+              <Segments label={t("Memory presets")} value={mem} options={MEM_PRESETS.map((preset) => [preset, preset])} onChange={applyMemory} />
               <Input
                 className="mc-mem-input"
-                aria-label="Custom memory"
+                aria-label={t("Custom memory")}
                 defaultValue={mem}
                 key={mem}
                 spellCheck={false}
-                title="Custom (e.g. 3G, 512M)"
+                title={t("Custom (e.g. 3G, 512M)")}
                 onBlur={(event) => {
                   const value = event.currentTarget.value.trim();
                   if (value && value !== mem) void applyMemory(value);
@@ -366,10 +365,10 @@ export default function MinecraftPanel({
           <dd className="info-val">
             {info.eulaAccepted ? (
               <span className="ok-text mc-icon-line">
-                <Check size={14} /> {info.jar && !info.needsFirstRun ? "Accepted · Ready to start" : "Accepted"}
+                <Check size={14} /> {info.jar && !info.needsFirstRun ? t("Accepted · Ready to start") : t("Accepted")}
               </span>
             ) : (
-              <span className="warn-text">{info.eulaExists ? "Not accepted" : "Not generated yet"}</span>
+              <span className="warn-text">{info.eulaExists ? t("Not accepted") : t("Not generated yet")}</span>
             )}
           </dd>
         </div>
@@ -379,42 +378,41 @@ export default function MinecraftPanel({
         <div className="mc-setup">
           {info.jar == null ? (
             <p className="dim">
-              Drop a server jar (paper.jar, server.jar, …) into the project folder, then reopen this
-              tab.
+              {t("Drop a server jar (paper.jar, server.jar, …) into the project folder, then reopen this tab.")}
             </p>
           ) : info.needsFirstRun ? (
             <>
               <p>
-                First run generates <code className="inline-code">server.properties</code> and{" "}
-                <code className="inline-code">eula.txt</code>. Start the server once, then accept the
-                EULA and start it again.
+                <Message source="The first run creates {properties} and {eula}. Start the server once, accept the EULA, then start it again." values={{
+                  properties: <code className="inline-code">server.properties</code>,
+                  eula: <code className="inline-code">eula.txt</code>,
+                }} />
               </p>
               <div className="mc-actions">
                 <Button variant="primary" onPress={onStart}>
-                  Run setup (first start)
+                  {t("Run setup (first start)")}
                 </Button>
               </div>
             </>
           ) : (
             <>
               <p>
-                To run a Minecraft server you must agree to the{" "}
-                <Link href="https://aka.ms/MinecraftEULA" onClick={(e) => { e.preventDefault(); void openUrl("https://aka.ms/MinecraftEULA"); }}>
-                  Minecraft EULA
-                </Link>
-                . Clicking accept writes <code className="inline-code">eula=true</code> on your behalf.
+                <Message source="Running the server requires accepting the {link}. When you accept, FoldDeck writes {value}." values={{
+                  link: <Link href="https://aka.ms/MinecraftEULA" onClick={(e) => { e.preventDefault(); void openUrl("https://aka.ms/MinecraftEULA"); }}>Minecraft EULA</Link>,
+                  value: <code className="inline-code">eula=true</code>,
+                }} />
               </p>
               <div className="mc-actions">
                 <Button variant="primary" onPress={acceptEula}>
                   <ShieldCheck size={15} />
-                  Accept EULA
+                  {t("Accept EULA")}
                 </Button>
                 <Button
                   variant="secondary"
                   onPress={() => invoke("open_folder", { path: project.path })}
                 >
                   <FolderOpen size={15} />
-                  Open folder
+                  {t("Open folder")}
                 </Button>
               </div>
             </>
@@ -451,7 +449,7 @@ export default function MinecraftPanel({
               </Label>
             ))}
           </div>
-          <p className="dim mc-props-note">Restart the server to apply changes.</p>
+          <p className="dim mc-props-note">{t("Restart the server to apply changes.")}</p>
         </div>
       )}
     </div>

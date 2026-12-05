@@ -27,6 +27,8 @@ pub struct ProjectInfo {
     /// File-server mode chosen for unrecognized folders ("builtin" | "python").
     pub file_server: Option<String>,
     pub pinned: bool,
+    #[serde(default)]
+    pub auto_start: bool,
     /// Folder creation time (epoch seconds), for sorting.
     pub created: Option<u64>,
     /// Relative paths of markdown docs (README first).
@@ -235,6 +237,7 @@ fn classify(path: &str) -> ProjectInfo {
         icon_data_uri: None,
         file_server: None,
         pinned: false,
+        auto_start: false,
         created: None,
         docs: Vec::new(),
         warnings: Vec::new(),

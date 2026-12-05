@@ -1,3 +1,4 @@
+import { useLocale } from "@/i18n";
 import Hint from "@/components/hint";
 import { Button, Card, Input, Link, Spinner } from "@heroui/react";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -62,6 +63,7 @@ export default function Dashboard({
   projectMenuItems,
   backgroundMenuItems,
 }: Props) {
+  const { t } = useLocale();
   const [ports, setPorts] = useState<PortInfo[]>([]);
   const [editingPort, setEditingPort] = useState<string | null>(null);
   const [portDraft, setPortDraft] = useState("");
@@ -158,7 +160,7 @@ export default function Dashboard({
       <div className="dashboard dashboard-loading" tabIndex={0}>
         <div className="loading-center">
           <Spinner />
-          <span className="loading-text">Loading projects…</span>
+          <span className="loading-text">{t("Loading projects…")}</span>
         </div>
       </div>
       </ContextMenu>
@@ -174,28 +176,28 @@ export default function Dashboard({
             <Card key={label} variant="secondary" className="stat">
               <Card.Content className="stat-body">
                 <div className={`stat-num ${cls}`}>{value}</div>
-                <div className="stat-label">{label}</div>
+                <div className="stat-label">{t(label)}</div>
               </Card.Content>
             </Card>
           ))}
         </div>
 
         <div className="dash-projects-head">
-          <Hint text={projectsOpen ? "Collapse projects" : "Expand projects"}><Button variant="ghost" size="sm" aria-label={projectsOpen ? "Collapse projects" : "Expand projects"}
+          <Hint text={projectsOpen ? t("Collapse projects") : t("Expand projects")}><Button variant="ghost" size="sm" aria-label={projectsOpen ? t("Collapse projects") : t("Expand projects")}
             className="dash-h dash-h-inline dash-collapse"
             onPress={() => setProjectsOpen((v) => !v)}
             aria-expanded={projectsOpen}
           >
             {projectsOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-            Projects <span className="counter">{shown.length}</span>
+            {t("Projects")} <span className="counter">{shown.length}</span>
           </Button></Hint>
           {projects.length > 6 && (
             <div className="dash-toolbar">
               <div className="dash-search-field"><ProjectSearch value={query} onChange={setQuery} /></div>
-              <Segments label="Filter projects" value={filter} options={FILTERS} onChange={setFilter} />
-              <ChoiceSelect label="Sort projects" className="dash-sort" value={sort} options={SORTS} onChange={setSort} leading={<ArrowUpDown size={14} />} />
+              <Segments label={t("Filter projects")} value={filter} options={FILTERS} onChange={setFilter} />
+              <ChoiceSelect label={t("Sort projects")} className="dash-sort" value={sort} options={SORTS} onChange={setSort} leading={<ArrowUpDown size={14} />} />
               <Segments
-                label="Project density"
+                label={t("Project density")}
                 value={density}
                 options={[
                   ["comfortable", "Cards view", <LayoutGrid size={14} />],
@@ -209,19 +211,19 @@ export default function Dashboard({
         {!projectsOpen ? null : projects.length === 0 ? (
           <Empty className="dash-empty">
             <EmptyHeader>
-              <EmptyTitle>No projects yet</EmptyTitle>
-              <EmptyDescription>Drop a folder anywhere to add your first project.</EmptyDescription>
+              <EmptyTitle>{t("No projects yet")}</EmptyTitle>
+              <EmptyDescription>{t("Drop a folder anywhere to add your first project.")}</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
               <Button variant="primary" size="sm" onPress={onAddFolder}>
                 <Plus size={14} />
-                Add folder
+                {t("Add folder")}
               </Button>
             </EmptyContent>
           </Empty>
         ) : shown.length === 0 ? (
           <Empty className="dash-empty dash-empty-filtered">
-            <EmptyHeader><EmptyDescription>No projects match.</EmptyDescription></EmptyHeader>
+            <EmptyHeader><EmptyDescription>{t("No projects match.")}</EmptyDescription></EmptyHeader>
             <EmptyContent>
             <Button
               size="sm"
@@ -231,7 +233,7 @@ export default function Dashboard({
                 setFilter("all");
               }}
             >
-              Reset filters
+              {t("Reset filters")}
             </Button>
             </EmptyContent>
           </Empty>
@@ -264,16 +266,16 @@ export default function Dashboard({
                 >
                   <div className="proj-card-head">
                     <ProjectIcon project={p} size={16} />
-                    <Button variant="ghost" size="sm" className="proj-card-name" onPress={() => onSelect(p.id)} aria-label={"Open " + p.name}>{p.name}</Button>
-                    {p.pinned && <Pin size={12} className="proj-pin" aria-label="Pinned" />}
+                    <Button variant="ghost" size="sm" className="proj-card-name" onPress={() => onSelect(p.id)} aria-label={t("Open {name}", { name: p.name })}>{p.name}</Button>
+                    {p.pinned && <Pin size={12} className="proj-pin" aria-label={t("Pinned")} />}
                     {p.warnings.length > 0 && (
-                      <span className="proj-warn" title={`${p.warnings.length} warning(s)`}>
+                      <span className="proj-warn" title={t("{count} warnings", { count: p.warnings.length })}>
                         <AlertTriangle size={12} /> {p.warnings.length}
                       </span>
                     )}
                   </div>
                   <div className="proj-card-meta">
-                    <span className="proj-tag">{p.framework ?? p.kind}</span>
+                    <span className="proj-tag">{p.framework ?? t(p.kind)}</span>
                     {p.runtime ? `${p.runtime}` : ""}
                     <span className="proj-card-path" title={p.path}>
                       {p.runtime ? " · " : ""}
@@ -296,27 +298,27 @@ export default function Dashboard({
                             {url.replace(/^https?:\/\//, "")}
                           </Link>
                         ) : (
-                          <span className="ok-text">running</span>
+                          <span className="ok-text">{t("Running")}</span>
                         )}
-                        <span className="dim proj-card-uptime">{formatUptime(st?.startedAt)}</span>
+                        <span className="dim proj-card-uptime">{formatUptime(t, st?.startedAt)}</span>
                       </>
                     ) : st?.crashCount ? (
                       <span className="warn-text">
-                        <AlertTriangle size={11} /> crashed {st.crashCount}×
+                        <AlertTriangle size={11} /> {t("Crashes {count}", { count: st.crashCount })}
                       </span>
                     ) : st?.lastExitCode != null && st.lastExitCode !== 0 ? (
-                      <span className="warn-text">exited ({st.lastExitCode})</span>
+                      <span className="warn-text">{t("Exited ({code})", { code: st.lastExitCode })}</span>
                     ) : p.depsInstalled === false ? (
-                      <span className="warn-text">deps not installed</span>
+                      <span className="warn-text">{t("Dependencies missing")}</span>
                     ) : (
                       <span className="dim">
-                        {p.defaultPort ? `stopped · ${p.defaultPort}` : "stopped"}
+                        {p.defaultPort ? t("Stopped") + " · " + p.defaultPort : t("Stopped")}
                       </span>
                     )}
                   </div>
                   {isRunning && st?.networkUrl && (
                     <div className="proj-card-net">
-                      <span className="dim url-label">Net</span>
+                      <span className="dim url-label">{t("Net")}</span>
                       <Link
                         href={st.networkUrl}
                         onClick={(e) => {
@@ -337,7 +339,7 @@ export default function Dashboard({
                         onPress={() => onStop(p.id)}
                       >
                         <Square size={14} />
-                        Stop
+                        {t("Stop")}
                       </Button>
                     ) : (
                       <Button
@@ -347,7 +349,7 @@ export default function Dashboard({
                         onPress={() => onStart(p)}
                       >
                         <Play size={14} />
-                        Start
+                        {t("Start")}
                       </Button>
                     )}
                     {url && (
@@ -357,7 +359,7 @@ export default function Dashboard({
                         onPress={() => openUrl(url)}
                       >
                         <ExternalLink size={14} />
-                        Open
+                        {t("Open")}
                       </Button>
                     )}
                   </div>
@@ -370,14 +372,14 @@ export default function Dashboard({
 
         {ports.length > 0 && (
           <section aria-labelledby="ports-heading">
-            <h2 id="ports-heading" className="dash-h">Ports</h2>
+            <h2 id="ports-heading" className="dash-h">{t("Ports")}</h2>
             <Table className="ports-table" aria-labelledby="ports-heading">
               <TableHeader>
                 <TableRow>
-                  <TableHead scope="col" className="col-port">Port</TableHead>
-                  <TableHead scope="col" className="col-project">Project</TableHead>
-                  <TableHead scope="col" className="col-status">Status</TableHead>
-                  <TableHead scope="col" className="col-actions"><span className="sr-only">Actions</span></TableHead>
+                  <TableHead scope="col" className="col-port">{t("Port")}</TableHead>
+                  <TableHead scope="col" className="col-project">{t("Project")}</TableHead>
+                  <TableHead scope="col" className="col-status">{t("Status")}</TableHead>
+                  <TableHead scope="col" className="col-actions"><span className="sr-only">{t("Actions")}</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -397,7 +399,7 @@ export default function Dashboard({
                         {editing ? (
                           <>
                             <Input
-                              aria-label="Port override"
+                              aria-label={t("Port override")}
                               aria-invalid={invalidPort || undefined}
                               aria-describedby={portEditMessage ? "port-edit-message" : undefined}
                               inputMode="numeric"
@@ -405,7 +407,7 @@ export default function Dashboard({
                               value={portDraft}
                               autoFocus
                               readOnly={savingPort}
-                              placeholder="Auto"
+                              placeholder={t("Auto")}
                               onChange={(event) => {
                                 setPortDraft(event.currentTarget.value);
                                 setPortSaveState("idle");
@@ -417,7 +419,7 @@ export default function Dashboard({
                             />
                             {portEditMessage && (
                               <span id="port-edit-message" className="port-edit-message" role="status">
-                                {portEditMessage}
+                                {t(portEditMessage)}
                               </span>
                             )}
                           </>
@@ -425,7 +427,7 @@ export default function Dashboard({
                           <>
                             <span className="port-number">{p.port}</span>
                             {(p.running || p.overridden) && (
-                              <span className="port-note">{p.running ? "Live" : "Custom"}</span>
+                              <span className="port-note">{p.running ? t("Live") : t("Custom")}</span>
                             )}
                           </>
                         )}
@@ -443,14 +445,11 @@ export default function Dashboard({
                       </TableCell>
                       <TableCell className="col-status">
                         {p.running ? (
-                          <span className="ok-text">Running</span>
+                          <span className="ok-text">{t("Running")}</span>
                         ) : p.busy ? (
-                          <>
-                            <span className="warn-text">In use</span>
-                            <span className="port-note">Auto-selects on start</span>
-                          </>
+                          <span className="warn-text">{t("In use")}</span>
                         ) : (
-                          <span className="dim">Free</span>
+                          <span className="dim">{t("Free")}</span>
                         )}
                       </TableCell>
                       <TableCell className="col-actions">
@@ -461,7 +460,7 @@ export default function Dashboard({
                                 isIconOnly
                                 size="sm"
                                 variant="secondary"
-                                aria-label="Save port"
+                                aria-label={t("Save port")}
                                 isDisabled={invalidPort}
                                 isPending={savingPort}
                                 onPress={() => void savePort(p.projectId)}
@@ -472,7 +471,7 @@ export default function Dashboard({
                                 isIconOnly
                                 size="sm"
                                 variant="ghost"
-                                aria-label="Cancel port edit"
+                                aria-label={t("Cancel port edit")}
                                 isDisabled={savingPort}
                                 onPress={() => finishPortEdit(p.projectId)}
                               >
@@ -480,12 +479,12 @@ export default function Dashboard({
                               </Button>
                             </>
                           ) : (
-                            <Hint text="Set a port or leave blank for automatic selection">
+                            <Hint text={t("Set a port or leave blank for automatic selection")}>
                               <Button
                                 isIconOnly
                                 size="sm"
                                 variant="ghost"
-                                aria-label={"Edit port for " + p.projectName}
+                                aria-label={t("Edit port for {name}", { name: p.projectName })}
                                 ref={(button) => {
                                   if (button && returnPortFocus.current === p.projectId) {
                                     returnPortFocus.current = null;

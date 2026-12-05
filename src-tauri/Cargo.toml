@@ -30,3 +30,7 @@ portable-pty = "0.8"
 igd-next = "0.17"
 sysinfo = "0.39"
 
+[target."cfg(windows)".dependencies]
+tauri-plugin-autostart = "=2.5.1"
+tauri-plugin-single-instance = "=2.4.0"
+

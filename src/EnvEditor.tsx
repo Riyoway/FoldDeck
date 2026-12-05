@@ -1,5 +1,6 @@
-import { Alert, Button, Chip, Input } from "@heroui/react";
-import { useCallback, useEffect, useState } from "react";
+import { useLocale } from "@/i18n";
+import { Alert, Button, Chip, Input, Spinner } from "@heroui/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, Eye, EyeOff, FilePlus2, Plus, RotateCcw, Save, Trash2 } from "@/components/icons";
 
@@ -32,47 +33,56 @@ const sortFiles = (files: string[]) =>
   [...files].sort((a, b) => FILE_PRIORITY.indexOf(a) - FILE_PRIORITY.indexOf(b));
 
 export default function EnvEditor({ projectId, envFiles, onChanged }: Props) {
+  const { t } = useLocale();
   const [files, setFiles] = useState(sortFiles(envFiles));
   const [activeFile, setActiveFile] = useState(sortFiles(envFiles)[0]);
+  const [loadedFile, setLoadedFile] = useState<string | null>(null);
   const [entries, setEntries] = useState<EnvEntry[]>([]);
   const [visible, setVisible] = useState<Set<number>>(new Set());
   const [missingKeys, setMissingKeys] = useState<string[]>([]);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const readVersion = useRef(0);
+  const ready = loadedFile === activeFile;
 
   const hasExample = files.some((f) => EXAMPLE_FILES.includes(f));
   const hasEnv = files.includes(".env");
 
   const load = useCallback(
     async (file: string) => {
+      const version = ++readVersion.current;
+      setLoadedFile(null);
       setError(null);
       setVisible(new Set());
       setDirty(false);
       setSaved(false);
       try {
         const loaded = await invoke<EnvEntry[]>("read_env_file", { id: projectId, fileName: file });
-        setEntries(loaded);
-        if (file === ".env" && hasExample) {
-          const exampleFile = files.find((f) => EXAMPLE_FILES.includes(f))!;
+        const exampleFile = file === ".env" && files.find((f) => EXAMPLE_FILES.includes(f));
+        let missing: string[] = [];
+        if (exampleFile) {
           const example = await invoke<EnvEntry[]>("read_env_file", {
             id: projectId,
             fileName: exampleFile,
           });
-          setMissingKeys(example.map((e) => e.key).filter((k) => !loaded.some((e) => e.key === k)));
-        } else {
-          setMissingKeys([]);
+          missing = example.map((e) => e.key).filter((k) => !loaded.some((e) => e.key === k));
         }
+        if (version !== readVersion.current) return;
+        setEntries(loaded);
+        setMissingKeys(missing);
+        setLoadedFile(file);
       } catch (e) {
-        setError(String(e));
-        setEntries([]);
+        if (version === readVersion.current) setError(String(e));
       }
     },
-    [projectId, files, hasExample],
+    [projectId, files],
   );
 
   useEffect(() => {
-    if (activeFile) load(activeFile);
+    if (activeFile) void load(activeFile);
+    return () => { readVersion.current++; };
   }, [activeFile, load]);
 
   const update = (i: number, patch: Partial<EnvEntry>) => {
@@ -82,6 +92,8 @@ export default function EnvEditor({ projectId, envFiles, onChanged }: Props) {
   };
 
   const save = async () => {
+    if (!ready || saving || !dirty) return;
+    setSaving(true);
     setError(null);
     try {
       await invoke("save_env_file", { id: projectId, fileName: activeFile, entries });
@@ -90,6 +102,8 @@ export default function EnvEditor({ projectId, envFiles, onChanged }: Props) {
       onChanged();
     } catch (e) {
       setError(String(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -123,123 +137,136 @@ export default function EnvEditor({ projectId, envFiles, onChanged }: Props) {
             key={f}
             className={`env-tab ${f === activeFile ? "env-tab-active" : ""}`}
             aria-pressed={f === activeFile}
-            onPress={() => setActiveFile(f)}
+            isDisabled={saving}
+            onPress={() => {
+              if (f === activeFile) return;
+              readVersion.current++;
+              setActiveFile(f);
+            }}
           >
             {f}
           </Button>
         ))}
         {!hasEnv && hasExample && (
-          <Button size="md" variant="secondary" onPress={createFromExample}>
+          <Button size="md" variant="secondary" isDisabled={saving} onPress={createFromExample}>
             <FilePlus2 size={14} />
-            Create .env from example
+            {t("Create .env from example")}
           </Button>
         )}
       </div>
 
-      {error && <Alert status="danger" className="error-bar"><Alert.Content><Alert.Description>{error}</Alert.Description></Alert.Content></Alert>}
+      {error && <Alert status="danger" className="error-bar"><Alert.Content><Alert.Description>{t(error)}</Alert.Description></Alert.Content></Alert>}
 
-      {(() => {
-        const keys = entries.map((e) => e.key.trim());
-        const dupes = [...new Set(keys.filter((k, i) => k && keys.indexOf(k) !== i))];
-        const issues = [
-          dupes.length ? `duplicate keys: ${dupes.join(", ")}` : null,
-          keys.some((k, i) => !k && entries[i].value) ? "entry with empty key" : null,
-          entries.some((e) => e.value.includes("\n")) ? "value contains a newline" : null,
-        ].filter(Boolean);
-        return issues.length > 0 ? <div className="env-missing"><AlertTriangle size={14} /> {issues.join(" · ")}</div> : null;
-      })()}
+      {!ready && !error && <div className="loading-state" role="status"><Spinner size="sm" /> {t("Loading…")}</div>}
+      {ready && <>
+        {(() => {
+          const keys = entries.map((e) => e.key.trim());
+          const dupes = [...new Set(keys.filter((k, i) => k && keys.indexOf(k) !== i))];
+          const issues = [
+            dupes.length ? t("Duplicate keys: {keys}", { keys: dupes.join(", ") }) : null,
+            keys.some((k, i) => !k && entries[i].value) ? t("Entry with empty key") : null,
+            entries.some((e) => e.value.includes("\n")) ? t("Value contains a newline") : null,
+          ].filter(Boolean);
+          return issues.length > 0 ? <div className="env-missing"><AlertTriangle size={14} /> {issues.join(" · ")}</div> : null;
+        })()}
 
-      {missingKeys.length > 0 && (
-        <div className="env-missing">
-          <AlertTriangle size={14} /> Missing keys from example: {missingKeys.join(", ")}
-          <Button size="md" variant="secondary" onPress={addMissingKeys}>
-            <Plus size={14} />
-            Add them
-          </Button>
-        </div>
-      )}
-
-      <div className="env-rows">
-        {entries.map((e, i) => (
-          <div className="env-row" key={i}>
-            <Input
-              className="env-key"
-              aria-label={"Variable name " + (i + 1)}
-              value={e.key}
-              onChange={(ev) => update(i, { key: ev.target.value })}
-              placeholder="KEY"
-              spellCheck={false}
-            />
-            <Input
-              className="env-value"
-              aria-label={e.key ? e.key + " value" : "Variable value " + (i + 1)}
-              type={e.isSecret && !visible.has(i) ? "password" : "text"}
-              value={e.value}
-              onChange={(ev) => update(i, { value: ev.target.value })}
-              placeholder="value"
-              spellCheck={false}
-            />
-            {e.isSecret && (
-              <>
-                <Chip size="md" variant="secondary" className="chip-warn"><Chip.Label>
-                  secret
-                </Chip.Label></Chip>
-                <Button
-                  isIconOnly
-                  size="md"
-                  variant="ghost"
-                  aria-label={visible.has(i) ? "Hide value" : "Show value"}
-                  onPress={() =>
-                    setVisible((prev) => {
-                      const next = new Set(prev);
-                      next.has(i) ? next.delete(i) : next.add(i);
-                      return next;
-                    })
-                  }
-                >
-                  {visible.has(i) ? <EyeOff size={14} /> : <Eye size={14} />}
-                </Button>
-              </>
-            )}
-            <Button
-              isIconOnly
-              size="md"
-              variant="ghost"
-              aria-label="Remove variable"
-              onPress={() => {
-                setEntries((prev) => prev.filter((_, j) => j !== i));
-                setDirty(true);
-              }}
-            >
-              <Trash2 size={14} />
+        {missingKeys.length > 0 && (
+          <div className="env-missing">
+            <AlertTriangle size={14} /> {t("Missing keys from example:")} {missingKeys.join(", ")}
+            <Button size="md" variant="secondary" isDisabled={saving} onPress={addMissingKeys}>
+              <Plus size={14} />
+              {t("Add them")}
             </Button>
           </div>
-        ))}
-        {entries.length === 0 && <p className="dim">No entries.</p>}
-      </div>
+        )}
+
+        <div className="env-rows">
+          {entries.map((e, i) => (
+            <div className="env-row" key={i}>
+              <Input
+                className="env-key"
+                aria-label={t("Variable name {index}", { index: i + 1 })}
+                value={e.key}
+                onChange={(ev) => update(i, { key: ev.target.value })}
+                placeholder="KEY"
+                spellCheck={false}
+                readOnly={saving}
+              />
+              <Input
+                className="env-value"
+                aria-label={e.key ? t("Value of {key}", { key: e.key }) : t("Variable value {index}", { index: i + 1 })}
+                type={e.isSecret && !visible.has(i) ? "password" : "text"}
+                value={e.value}
+                onChange={(ev) => update(i, { value: ev.target.value })}
+                placeholder={t("Value")}
+                spellCheck={false}
+                readOnly={saving}
+              />
+              {e.isSecret && (
+                <>
+                  <Chip size="md" variant="secondary" className="chip-warn"><Chip.Label>
+                    {t("Secret")}
+                  </Chip.Label></Chip>
+                  <Button
+                    isIconOnly
+                    size="md"
+                    variant="ghost"
+                    aria-label={visible.has(i) ? t("Hide value") : t("Show value")}
+                    onPress={() =>
+                      setVisible((prev) => {
+                        const next = new Set(prev);
+                        next.has(i) ? next.delete(i) : next.add(i);
+                        return next;
+                      })
+                    }
+                  >
+                    {visible.has(i) ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </Button>
+                </>
+              )}
+              <Button
+                isIconOnly
+                size="md"
+                variant="ghost"
+                aria-label={t("Remove variable")}
+                isDisabled={saving}
+                onPress={() => {
+                  setEntries((prev) => prev.filter((_, j) => j !== i));
+                  setVisible(new Set());
+                  setDirty(true);
+                }}
+              >
+                <Trash2 size={14} />
+              </Button>
+            </div>
+          ))}
+          {entries.length === 0 && <p className="dim">{t("No entries.")}</p>}
+        </div>
+      </>}
 
       <div className="env-foot">
         <Button
           size="md"
           variant="secondary"
+          isDisabled={!ready || saving}
           onPress={() => {
             setEntries((prev) => [...prev, { key: "", value: "", isSecret: false }]);
             setDirty(true);
           }}
         >
           <Plus size={14} />
-          Add variable
+          {t("Add variable")}
         </Button>
         <span className="dim" style={{ marginLeft: "auto" }}>
-          {saved ? "saved" : dirty ? "unsaved changes" : ""}
+          {ready ? saved ? t("Saved") : dirty ? t("Unsaved changes") : "" : ""}
         </span>
-        <Button size="md" variant="secondary" onPress={() => load(activeFile)}>
+        <Button size="md" variant="secondary" isDisabled={saving || !activeFile} onPress={() => load(activeFile)}>
           <RotateCcw size={14} />
-          Reload
+          {t("Reload")}
         </Button>
-        <Button size="md" variant="primary" isDisabled={!dirty} onPress={save}>
+        <Button size="md" variant="primary" isDisabled={!ready || !dirty} isPending={saving} onPress={save}>
           <Save size={14} />
-          Save
+          {t("Save")}
         </Button>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { useLocale } from "@/i18n";
 import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -8,10 +9,8 @@ import "@xterm/xterm/css/xterm.css";
 import { getSetting } from "./settings";
 
 const THEME = {
-  background: "#050506",
   foreground: "#e6e6e6",
   cursor: "#e6e6e6",
-  cursorAccent: "#050506",
   selectionBackground: "rgba(255,255,255,0.18)",
   black: "#484f58",
   red: "#ff7b72",
@@ -38,23 +37,29 @@ function b64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
-export default function TerminalView({ projectId, cwd }: { projectId: string; cwd: string }) {
+export default function TerminalView({ projectId }: { projectId: string }) {
+  const { t } = useLocale();
   const hostRef = useRef<HTMLDivElement>(null);
+  const terminal = useRef<Terminal | null>(null);
+  const shellExited = useRef("");
 
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
+    let disposed = false;
 
+    const background = getComputedStyle(el).backgroundColor;
     const term = new Terminal({
       fontFamily: terminalFontStack(getSetting("terminalFontFamily")),
       fontSize: getSetting("terminalFontSize"),
-      theme: THEME,
+      theme: { ...THEME, background, cursorAccent: background },
       cursorBlink: true,
       scrollback: 5000,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el);
+    terminal.current = term;
     fit.fit();
     // Re-fit once layout has settled so the grid fills the pane exactly (a
     // slightly-off initial fit is what leaves a gap/scrollbar).
@@ -69,16 +74,20 @@ export default function TerminalView({ projectId, cwd }: { projectId: string; cw
       if (e.payload.id === projectId) term.write(b64ToBytes(e.payload.data));
     });
     const unlistenExit = listen<{ id: string }>("terminal-exit", (e) => {
-      if (e.payload.id === projectId) term.write("\r\n\x1b[90m[shell exited]\x1b[0m\r\n");
+      if (e.payload.id === projectId) term.write(`\r\n\x1b[90m[${shellExited.current}]\x1b[0m\r\n`);
     });
 
-    void cwd;
-    invoke("terminal_open", {
-      id: projectId,
-      shell: getSetting("terminalShell"),
-      cols: term.cols,
-      rows: term.rows,
-    }).catch((err) => term.write(`\r\n\x1b[31m${String(err)}\x1b[0m\r\n`));
+    void Promise.all([unlistenOutput, unlistenExit]).then(async () => {
+      if (disposed) return;
+      await invoke("terminal_open", {
+        id: projectId,
+        shell: getSetting("terminalShell"),
+        cols: term.cols,
+        rows: term.rows,
+      });
+    }).catch((err) => {
+      if (!disposed) term.write(`\r\n\x1b[31m${String(err)}\x1b[0m\r\n`);
+    });
 
     const doFit = () => {
       fit.fit();
@@ -89,14 +98,21 @@ export default function TerminalView({ projectId, cwd }: { projectId: string; cw
     term.focus();
 
     return () => {
+      disposed = true;
       cancelAnimationFrame(raf);
       ro.disconnect();
-      unlistenOutput.then((f) => f());
-      unlistenExit.then((f) => f());
+      void unlistenOutput.then((unlisten) => unlisten(), () => {});
+      void unlistenExit.then((unlisten) => unlisten(), () => {});
+      terminal.current = null;
       term.dispose();
       // The PTY is kept alive so the session survives tab switches.
     };
-  }, [projectId, cwd]);
+  }, [projectId]);
+
+  useEffect(() => {
+    terminal.current?.textarea?.setAttribute("aria-label", t("Terminal input"));
+    shellExited.current = t("Shell exited");
+  }, [t, projectId]);
 
   return <div className="term-host" ref={hostRef} />;
 }

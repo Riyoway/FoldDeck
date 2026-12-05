@@ -1,9 +1,11 @@
+import { useLocale } from "@/i18n";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { usePanelRef } from "react-resizable-panels";
 import { getSetting, setSetting } from "@/settings";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./ui/resizable";
 
 export function WorkspacePanels({ collapsed, sidebar, children }: { collapsed: boolean; sidebar: ReactNode; children: ReactNode }) {
+  const { t } = useLocale();
   const width = useRef(getSetting("sidebarWidth"));
   const group = useRef<HTMLDivElement>(null);
   const sidebarPanel = usePanelRef();
@@ -36,13 +38,14 @@ export function WorkspacePanels({ collapsed, sidebar, children }: { collapsed: b
       >
         {sidebar}
       </ResizablePanel>
-      <ResizableHandle aria-label="Resize sidebar" disabled={collapsed} className={collapsed ? "hidden" : ""} />
+      <ResizableHandle aria-label={t("Resize sidebar")} disabled={collapsed} className={collapsed ? "hidden" : ""} />
       <ResizablePanel id="workspace" minSize={360}>{children}</ResizablePanel>
     </ResizablePanelGroup>
   );
 }
 
 export function ProjectPanes({ header, tabs, children }: { header: ReactNode; tabs: ReactNode; children: ReactNode }) {
+  const { t } = useLocale();
   const [savedHeight, setSavedHeight] = useState(() => getSetting("detailHeaderHeight"));
   const [tabHeight, setTabHeight] = useState(35);
   const [maxHeight, setMaxHeight] = useState(Math.floor(window.innerHeight * 0.6));
@@ -97,7 +100,7 @@ export function ProjectPanes({ header, tabs, children }: { header: ReactNode; ta
             <div ref={tabElement}>{tabs}</div>
           </div>
         </ResizablePanel>
-        <ResizableHandle aria-label="Resize project header" />
+        <ResizableHandle aria-label={t("Resize project header")} />
         <ResizablePanel id="project-content">{children}</ResizablePanel>
       </ResizablePanelGroup>
     </div>

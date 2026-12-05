@@ -1,9 +1,11 @@
+import { Message, translateDiagnostic, useLocale, type Translate } from "@/i18n";
 import Hint from "@/components/hint";
 import { Alert, Button, Chip, Dropdown, Input, Label, Link, Modal, Tooltip } from "@heroui/react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProjectPanes, WorkspacePanels } from "@/components/panes";
 import { useActionConfirmation } from "@/components/confirm-action";
 import { setPaneTransitionInput, transitionPane } from "@/lib/pane-transition";
+import { projectLaunch, type ProjectLaunch } from "@/lib/project-launch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -76,6 +78,7 @@ export interface ProjectInfo {
   iconDataUri?: string | null;
   fileServer?: string | null;
   pinned?: boolean;
+  autoStart?: boolean;
   created?: number | null;
   docs?: string[];
   warnings: string[];
@@ -105,15 +108,18 @@ type Tab =
 
 const MAX_LOG_LINES = 2000;
 
-export function formatUptime(startedAt?: number | null): string {
+export function formatUptime(t: Translate, startedAt?: number | null): string {
   if (!startedAt) return "";
-  const s = Math.max(0, Math.floor(Date.now() / 1000) - startedAt);
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m${s % 60}s`;
-  return `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m`;
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - startedAt));
+  const seconds = t("{count}s", { count: s % 60 });
+  const minutes = t("{count}m", { count: Math.floor((s % 3600) / 60) });
+  if (s < 60) return seconds;
+  if (s < 3600) return minutes + seconds;
+  return t("{count}h", { count: Math.floor(s / 3600) }) + minutes;
 }
 
 function App() {
+  const { t } = useLocale();
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [statuses, setStatuses] = useState<Record<string, ProjectStatus>>({});
   const [logs, setLogs] = useState<Record<string, string[]>>({});
@@ -128,11 +134,13 @@ function App() {
   const [fileServerAsk, setFileServerAsk] = useState<ProjectInfo | null>(null);
   const { confirmAction, dialog: confirmationDialog } = useActionConfirmation();
   const [gitImportOpen, setGitImportOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | { name: string; detail: string }[] | null>(null);
   const [dragging, setDragging] = useState(false);
   const [, setTick] = useState(0);
   const terminalRef = useRef<HTMLDivElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const startupPending = useRef(true);
+  const pendingStarts = useRef(new Set<string>());
 
   const refreshProjects = useCallback(async () => {
     setProjects(await invoke<ProjectInfo[]>("list_projects"));
@@ -167,7 +175,7 @@ function App() {
 
   useEffect(() => {
     applyUiZoom();
-    refreshAll().finally(() => setLoaded(true));
+    let discarded = false;
     const unlisteners = [
       listen<{ id: string; line: string }>("project-log", (e) => {
         setLogs((prev) => {
@@ -190,9 +198,18 @@ function App() {
         }
       }),
     ];
+    void Promise.all([refreshAll(), Promise.allSettled(unlisteners)])
+      .catch((error) => {
+        if (!discarded) {
+          startupPending.current = false;
+          setError(String(error));
+        }
+      })
+      .finally(() => { if (!discarded) setLoaded(true); });
     const timer = setInterval(() => setTick((t) => t + 1), 5000);
     return () => {
-      unlisteners.forEach((u) => u.then((f) => f()));
+      discarded = true;
+      unlisteners.forEach((u) => u.then((f) => f(), () => {}));
       clearInterval(timer);
     };
   }, [addPaths, refreshAll, refreshStatuses]);
@@ -265,29 +282,84 @@ function App() {
     }
   };
 
-  const startFileServer = async (id: string, mode: string) => {
-    setLogs((prev) => ({ ...prev, [id]: [] }));
-    await call("start_file_server", { id, mode });
-    await refreshProjects();
-    setTab("logs");
-  };
-
-  const start = async (p: ProjectInfo) => {
-    // Unrecognized folders are served as a file server; ask once if not configured.
-    if (p.kind === "unknown" && !p.startCommand) {
-      const globalDefault = getSetting("fileServerDefault");
-      const mode = p.fileServer ?? (globalDefault !== "ask" ? globalDefault : null);
-      if (!mode) {
-        setFileServerAsk(p);
-        return;
+  const launch = useCallback(async (project: ProjectInfo, plan: ProjectLaunch, restarting = false) => {
+    const { id } = project;
+    if (pendingStarts.current.has(id)) return false;
+    pendingStarts.current.add(id);
+    try {
+      if (plan.kind === "project" && project.startCommand && !(await confirmCommandAudit(project.startCommand, confirmAction))) {
+        return false;
       }
-      await startFileServer(p.id, mode);
+      if (restarting) {
+        await invoke("restart_project", { id });
+        return true;
+      }
+      setLogs((previous) => ({ ...previous, [id]: [] }));
+      if (plan.kind === "file-server") {
+        await invoke("start_file_server", { id, mode: plan.mode });
+        await refreshProjects();
+      } else {
+        await invoke("start_project", { id });
+      }
+      return true;
+    } finally {
+      pendingStarts.current.delete(id);
+    }
+  }, [confirmAction, refreshProjects]);
+
+  useEffect(() => {
+    if (!loaded || !startupPending.current) return;
+    startupPending.current = false;
+    const queued = projects.filter((project) => project.autoStart && !statuses[project.id]?.running);
+    void (async () => {
+      const failures: { name: string; detail: string }[] = [];
+      for (const project of queued) {
+        try {
+          const plan = projectLaunch(project);
+          if (!plan || plan === "choose-file-server") throw new Error("Set a start command or file server mode.");
+          await launch(project, plan);
+        } catch (error) {
+          if (String(error) !== "Project is already running.") {
+            failures.push({ name: project.name, detail: error instanceof Error ? error.message : String(error) });
+          }
+        }
+      }
+      if (failures.length) setError(failures);
+    })();
+  }, [loaded, projects, statuses, launch]);
+
+  const start = async (project: ProjectInfo, mode?: string) => {
+    const plan = mode ? { kind: "file-server" as const, mode } : projectLaunch(project);
+    if (plan === "choose-file-server") {
+      setFileServerAsk(project);
       return;
     }
-    if (p.startCommand && !(await confirmCommandAudit(p.startCommand, confirmAction))) return;
-    setLogs((prev) => ({ ...prev, [p.id]: [] }));
-    await call("start_project", { id: p.id });
-    setTab("logs");
+    setError(null);
+    try {
+      if (!plan) throw new Error("No start command detected for this project.");
+      if (await launch(project, plan)) setTab("logs");
+    } catch (error) {
+      setError(String(error));
+    }
+  };
+
+  const setProjectAutoStart = async (id: string, enabled: boolean) => {
+    await invoke("set_project_auto_start", { id, enabled });
+    setProjects((previous) => previous.map((project) => project.id === id ? { ...project, autoStart: enabled } : project));
+  };
+
+  const restart = async (project: ProjectInfo) => {
+    setError(null);
+    try {
+      const plan = projectLaunch(project);
+      if (!plan || plan === "choose-file-server") {
+        setError("Set a start command or file server mode.");
+        return;
+      }
+      await launch(project, plan, true);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    }
   };
 
   const remove = async (id: string) => {
@@ -328,7 +400,7 @@ function App() {
     return [
       {
         key: "pin",
-        label: p.pinned ? "Unpin" : "Pin",
+        label: t(p.pinned ? "Unpin" : "Pin"),
         icon: p.pinned ? <PinOff size={14} /> : <Pin size={14} />,
         onClick: async () => {
           await invoke("set_pinned", { id: p.id, pinned: !p.pinned });
@@ -337,25 +409,25 @@ function App() {
       },
       { key: "d0", divider: true },
       isRunning
-        ? { key: "stop", label: "Stop", icon: <Square size={14} />, onClick: () => call("stop_project", { id: p.id }) }
-        : { key: "start", label: "Start", icon: <Play size={14} />, disabled: !canStart, onClick: () => start(p) },
+        ? { key: "stop", label: t("Stop"), icon: <Square size={14} />, onClick: () => call("stop_project", { id: p.id }) }
+        : { key: "start", label: t("Start"), icon: <Play size={14} />, disabled: !canStart, onClick: () => start(p) },
       ...(isRunning
-        ? [{ key: "restart", label: "Restart", icon: <RotateCw size={14} />, onClick: () => call("restart_project", { id: p.id }) }]
+        ? [{ key: "restart", label: t("Restart"), icon: <RotateCw size={14} />, onClick: () => restart(p) }]
         : []),
-      { key: "open", label: "Open & view logs", icon: <ScrollText size={14} />, onClick: () => selectProject(p.id, "logs") },
+      { key: "open", label: t("Open & view logs"), icon: <ScrollText size={14} />, onClick: () => selectProject(p.id, "logs") },
       ...(url
-        ? [{ key: "browser", label: "Open in browser", icon: <ExternalLink size={14} />, onClick: () => openUrl(url) }]
+        ? [{ key: "browser", label: t("Open in browser"), icon: <ExternalLink size={14} />, onClick: () => openUrl(url) }]
         : []),
-      { key: "folder", label: "Open folder", icon: <FolderOpen size={14} />, onClick: () => invoke("open_folder", { path: p.path }) },
-      { key: "copy", label: "Copy path", icon: <Copy size={14} />, onClick: () => navigator.clipboard.writeText(p.path) },
+      { key: "folder", label: t("Open folder"), icon: <FolderOpen size={14} />, onClick: () => invoke("open_folder", { path: p.path }) },
+      { key: "copy", label: t("Copy path"), icon: <Copy size={14} />, onClick: () => navigator.clipboard.writeText(p.path) },
       { key: "d1", divider: true },
-      { key: "remove", label: "Remove from FoldDeck", icon: <Trash2 size={14} />, danger: true, onClick: () => remove(p.id) },
+      { key: "remove", label: t("Remove from FoldDeck"), icon: <Trash2 size={14} />, danger: true, onClick: () => remove(p.id) },
     ];
   };
 
   const backgroundMenuItems: MenuItem[] = [
-    { key: "add", label: "Add folder", icon: <Plus size={14} />, onClick: addFolder },
-    { key: "git", label: "Import from Git", icon: <GitBranch size={14} />, onClick: openGitImport },
+    { key: "add", label: t("Add folder"), icon: <Plus size={14} />, onClick: addFolder },
+    { key: "git", label: t("Import from Git"), icon: <GitBranch size={14} />, onClick: openGitImport },
   ];
 
   const handleGitImported = async (path: string) => {
@@ -369,7 +441,7 @@ function App() {
     }
   };
   const logsMenuItems = (id: string): MenuItem[] => [
-    { key: "copy", label: "Copy all logs", icon: <Copy size={14} />, onClick: () => navigator.clipboard.writeText((logs[id] ?? []).join("\n")) },
+    { key: "copy", label: t("Copy all logs"), icon: <Copy size={14} />, onClick: () => navigator.clipboard.writeText((logs[id] ?? []).join("\n")) },
   ];
 
   useEffect(() => {
@@ -416,30 +488,30 @@ function App() {
       onPointerDownCapture={() => setPaneTransitionInput("pointer")}
     >
       <header className="titlebar" data-tauri-drag-region>
-        <div className="titlebar-leading" role="group" aria-label="Workspace controls" data-tauri-drag-region>
+        <div className="titlebar-leading" role="group" aria-label={t("Workspace controls")} data-tauri-drag-region>
           {view === "settings" ? (
             <Button
               variant="ghost"
               size="sm"
               className="titlebar-action titlebar-menu"
-              aria-label="Back to workspace"
+              aria-label={t("Back to workspace")}
               onPress={() => {
                 transitionPane("workspace", () => setView("main"));
                 settingsButtonRef.current?.focus();
               }}
             >
               <ChevronRight size={14} className="rotate-180" />
-              Workspace
+              {t("Workspace")}
             </Button>
           ) : (
             <>
-              <Hint text={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}>
+              <Hint text={sidebarCollapsed ? t("Show sidebar") : t("Hide sidebar")}>
                 <Button
                   variant="ghost"
                   size="sm"
                   isIconOnly
                   className="titlebar-action"
-                  aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+                  aria-label={sidebarCollapsed ? t("Show sidebar") : t("Hide sidebar")}
                   aria-controls="project-sidebar"
                   aria-expanded={!sidebarCollapsed}
                   onPress={toggleSidebar}
@@ -448,25 +520,25 @@ function App() {
                 </Button>
               </Hint>
               <Dropdown>
-                <Button variant="ghost" size="sm" className="titlebar-action titlebar-menu">Projects</Button>
+                <Button variant="ghost" size="sm" className="titlebar-action titlebar-menu">{t("Projects")}</Button>
                 <Dropdown.Popover placement="bottom start" className="titlebar-menu-popover">
-                  <Dropdown.Menu aria-label="Projects">
-                    <Dropdown.Item id="add-folder" textValue="Add folder" onAction={addFolder}>
+                  <Dropdown.Menu aria-label={t("Projects")}>
+                    <Dropdown.Item id="add-folder" textValue={t("Add folder")} onAction={addFolder}>
                       <Plus size={15} />
-                      <Label>Add folder…</Label>
+                      <Label>{t("Add folder…")}</Label>
                     </Dropdown.Item>
-                    <Dropdown.Item id="import-git" textValue="Import from Git" onAction={openGitImport}>
+                    <Dropdown.Item id="import-git" textValue={t("Import from Git")} onAction={openGitImport}>
                       <GitBranch size={15} />
-                      <Label>Import from Git…</Label>
+                      <Label>{t("Import from Git…")}</Label>
                     </Dropdown.Item>
                   </Dropdown.Menu>
                 </Dropdown.Popover>
               </Dropdown>
               <Dropdown>
-                <Button variant="ghost" size="sm" className="titlebar-action titlebar-menu">View</Button>
+                <Button variant="ghost" size="sm" className="titlebar-action titlebar-menu">{t("View")}</Button>
                 <Dropdown.Popover placement="bottom start" className="titlebar-menu-popover">
                   <Dropdown.Menu
-                    aria-label="View"
+                    aria-label={t("View")}
                     selectionMode="single"
                     selectedKeys={selectedId === null ? [topView] : []}
                     onSelectionChange={(keys) => {
@@ -475,14 +547,14 @@ function App() {
                       if (key === "dashboard" || key === "monitor") showWorkspaceView(key);
                     }}
                   >
-                    <Dropdown.Item id="dashboard" textValue="Dashboard">
+                    <Dropdown.Item id="dashboard" textValue={t("Dashboard")}>
                       <LayoutDashboard size={15} />
-                      <Label>Dashboard</Label>
+                      <Label>{t("Dashboard")}</Label>
                       <Dropdown.ItemIndicator><Check size={14} /></Dropdown.ItemIndicator>
                     </Dropdown.Item>
-                    <Dropdown.Item id="monitor" textValue="Monitor">
+                    <Dropdown.Item id="monitor" textValue={t("Monitor")}>
                       <Activity size={15} />
-                      <Label>Monitor</Label>
+                      <Label>{t("Monitor")}</Label>
                       <Dropdown.ItemIndicator><Check size={14} /></Dropdown.ItemIndicator>
                     </Dropdown.Item>
                   </Dropdown.Menu>
@@ -492,33 +564,33 @@ function App() {
           )}
         </div>
         <div className="titlebar-controls" data-tauri-drag-region>
-          <Hint text="Settings">
+          <Hint text={t("Settings")}>
             <Button
               variant="ghost"
               size="sm"
               isIconOnly
               className="tb-btn tb-settings"
               ref={settingsButtonRef}
-              aria-label="Settings"
+              aria-label={t("Settings")}
               aria-pressed={view === "settings"}
               onPress={() => transitionPane("workspace", () => setView((current) => current === "settings" ? "main" : "settings"))}
             >
               <Settings size={15} />
             </Button>
           </Hint>
-          <div className="titlebar-window-actions" role="group" aria-label="Window controls">
-            <Hint text="Minimize">
-              <Button variant="ghost" size="sm" isIconOnly className="tb-btn" aria-label="Minimize" onPress={() => appWindow.minimize()}>
+          <div className="titlebar-window-actions" role="group" aria-label={t("Window controls")}>
+            <Hint text={t("Minimize")}>
+              <Button variant="ghost" size="sm" isIconOnly className="tb-btn" aria-label={t("Minimize")} onPress={() => appWindow.minimize()}>
                 <Minus size={15} />
               </Button>
             </Hint>
-            <Hint text="Maximize">
-              <Button variant="ghost" size="sm" isIconOnly className="tb-btn" aria-label="Maximize" onPress={() => appWindow.toggleMaximize()}>
+            <Hint text={t("Maximize")}>
+              <Button variant="ghost" size="sm" isIconOnly className="tb-btn" aria-label={t("Maximize")} onPress={() => appWindow.toggleMaximize()}>
                 <Square size={14} />
               </Button>
             </Hint>
-            <Hint text="Close">
-              <Button variant="ghost" size="sm" isIconOnly className="tb-btn tb-close" aria-label="Close" onPress={() => appWindow.close()}>
+            <Hint text={t("Close")}>
+              <Button variant="ghost" size="sm" isIconOnly className="tb-btn tb-close" aria-label={t("Close")} onPress={() => appWindow.close()}>
                 <X size={15} />
               </Button>
             </Hint>
@@ -527,13 +599,17 @@ function App() {
       </header>
 
       {view === "settings" ? (
-        <SettingsPage />
+        <SettingsPage projects={projects} onProjectAutoStartChange={setProjectAutoStart} />
       ) : (
         <>
       {error && (
         <Alert status="danger" className="error-bar">
-          <Alert.Content><Alert.Description>{error}</Alert.Description></Alert.Content>
-          <Button isIconOnly size="md" variant="ghost" className="ml-auto" aria-label="Dismiss error" onPress={() => setError(null)}>
+          <Alert.Content><Alert.Description>
+            {typeof error === "string" ? translateDiagnostic(t, error) : error.map(({ name, detail }) => (
+              t("Could not start {name} on launch.", { name }) + " " + translateDiagnostic(t, detail)
+            )).join(" ")}
+          </Alert.Description></Alert.Content>
+          <Button isIconOnly size="md" variant="ghost" className="ml-auto" aria-label={t("Dismiss error")} onPress={() => setError(null)}>
             <X size={14} />
           </Button>
         </Alert>
@@ -563,8 +639,12 @@ function App() {
                 statuses={statuses}
                 onSelect={selectProject}
                 onStop={(id) => call("stop_project", { id })}
-                onRestart={(id) => call("restart_project", { id })}
+                onRestart={(id) => {
+                  const project = projects.find((item) => item.id === id);
+                  if (project) void restart(project);
+                }}
                 onStopAll={() => call("stop_all_projects", {})}
+                onShowDashboard={() => showWorkspaceView("dashboard")}
               />
             ) : (
               <Dashboard
@@ -592,11 +672,11 @@ function App() {
                   {renaming ? (
                     <>
                       <Input
-                        aria-label="Project display name"
+                        aria-label={t("Project display name")}
                         className="rename-input"
                         value={nameDraft}
                         autoFocus
-                        placeholder="Display name (empty = folder name)"
+                        placeholder={t("Display name (empty = folder name)")}
                         onChange={(event) => setNameDraft(event.currentTarget.value)}
                         onKeyDown={async (e) => {
                           if (e.key === "Enter") {
@@ -614,7 +694,7 @@ function App() {
                         isIconOnly
                         size="md"
                         variant="ghost"
-                        aria-label="Save name"
+                        aria-label={t("Save name")}
                         onPress={async () => {
                           await invoke("set_project_name", {
                             id: selected.id,
@@ -636,7 +716,7 @@ function App() {
                           isIconOnly
                           size="md"
                           variant="ghost"
-                          aria-label="Rename"
+                          aria-label={t("Rename")}
                           onPress={() => {
                             setNameDraft(selected.name);
                             setRenaming(true);
@@ -644,16 +724,16 @@ function App() {
                         >
                           <Pencil size={14} />
                         </Button>
-                        <Tooltip.Content>Rename</Tooltip.Content>
+                        <Tooltip.Content>{t("Rename")}</Tooltip.Content>
                       </Tooltip>
                     </>
                   )}
                   <Chip size="md" variant="secondary"><Chip.Label>
-                    {selected.framework ?? selected.kind}
+                    {selected.framework ?? t(selected.kind)}
                   </Chip.Label></Chip>
                   {selected.subtype === "discord" && (
                     <Chip size="md" variant="secondary"><Chip.Label>
-                      discord bot
+                      {t("discord bot")}
                     </Chip.Label></Chip>
                   )}
                   {selected.runtime && (
@@ -667,7 +747,7 @@ function App() {
                     </Chip.Label></Chip>
                   )}
                 </div>
-                <Hint text="Open folder"><Button variant="ghost" size="sm"
+                <Hint text={t("Open folder")}><Button variant="ghost" size="sm"
                   className="detail-path"
                   onPress={() => invoke("open_folder", { path: selected.path })}
                 >
@@ -677,11 +757,11 @@ function App() {
                   {isRunning ? (
                     <>
                       <span className="st st-on" />
-                      <span className="ok-text">running</span>
-                      <span className="dim">{formatUptime(st?.startedAt)}</span>
+                      <span className="ok-text">{t("Running")}</span>
+                      <span className="dim">{formatUptime(t, st?.startedAt)}</span>
                       {url && (
                         <span className="url-item">
-                          <span className="dim url-label">Local</span>
+                          <span className="dim url-label">{t("Local")}</span>
                           <Link
                             href={url}
                             onClick={(e) => {
@@ -695,7 +775,7 @@ function App() {
                       )}
                       {st?.networkUrl && (
                         <span className="url-item">
-                          <span className="dim url-label">Network</span>
+                          <span className="dim url-label">{t("Network")}</span>
                           <Link
                             href={st.networkUrl}
                             onClick={(e) => {
@@ -711,11 +791,11 @@ function App() {
                   ) : (
                     <>
                       <span className="st" />
-                      <span className="dim">stopped</span>
+                      <span className="dim">{t("Stopped")}</span>
                       {st?.lastExitCode != null && st.lastExitCode !== 0 && (
                         <span className="warn-text">
-                          exit {st.lastExitCode}
-                          {st.crashCount > 0 && ` · crashes ${st.crashCount}`}
+                           {t("Exit code {code}", { code: st.lastExitCode })}
+                          {st.crashCount > 0 && " · " + t("Crashes {count}", { count: st.crashCount })}
                         </span>
                       )}
                     </>
@@ -729,7 +809,7 @@ function App() {
                 {selected.warnings.length > 0 && (
                   <div className="detail-warnings">
                     {selected.warnings.map((w, i) => (
-                      <div key={i}><AlertTriangle size={14} /> {w}</div>
+                      <div key={i}><AlertTriangle size={14} /> {translateDiagnostic(t, w)}</div>
                     ))}
                   </div>
                 )}
@@ -742,15 +822,15 @@ function App() {
                         onPress={() => call("stop_project", { id: selected.id })}
                       >
                         <Square size={14} />
-                        Stop
+                        {t("Stop")}
                       </Button>
                       <Button
                         size="md"
                         variant="secondary"
-                        onPress={() => call("restart_project", { id: selected.id })}
+                        onPress={() => restart(selected)}
                       >
                         <RotateCw size={14} />
-                        Restart
+                        {t("Restart")}
                       </Button>
                     </>
                   ) : (
@@ -765,7 +845,7 @@ function App() {
                       }
                     >
                       <Play size={14} />
-                      Start
+                      {t("Start")}
                     </Button>
                   )}
                   {url && (
@@ -775,7 +855,7 @@ function App() {
                       onPress={() => openUrl(url)}
                     >
                       <ExternalLink size={14} />
-                      Open
+                      {t("Open")}
                     </Button>
                   )}
                   <Button
@@ -784,7 +864,7 @@ function App() {
                     onPress={() => invoke("open_folder", { path: selected.path })}
                   >
                     <FolderOpen size={14} />
-                    Folder
+                    {t("Folder")}
                   </Button>
                   <Tooltip>
                     <Button
@@ -794,18 +874,18 @@ function App() {
                       onPress={() => remove(selected.id)}
                     >
                       <Trash2 size={14} />
-                      Remove
+                      {t("Remove")}
                     </Button>
-                    <Tooltip.Content>Remove from FoldDeck (files are kept)</Tooltip.Content>
+                    <Tooltip.Content>{t("Remove from FoldDeck (files are kept)")}</Tooltip.Content>
                   </Tooltip>
                 </div>
               </div>
 
               } tabs={
                 <div className="tabbar">
-                  <TabsList aria-label="Project details" variant="line">
+                  <TabsList aria-label={t("Project details")} variant="line">
                     {tabs.filter(([, , show]) => show).map(([id, label]) => (
-                      <TabsTrigger key={id} value={id}>{label}</TabsTrigger>
+                      <TabsTrigger key={id} value={id}>{t(label)}</TabsTrigger>
                     ))}
                   </TabsList>
                 </div>
@@ -817,14 +897,14 @@ function App() {
                     className="terminal"
                     ref={terminalRef}
                     tabIndex={0}
-                    aria-label="Project logs"
+                    aria-label={t("Project logs")}
                   >
                     <LogView lines={logs[selected.id] ?? []} />
                   </div>
                   </ContextMenu>
                 )}
                 {activeTab === "terminal" && (
-                  <TerminalView key={selected.id} projectId={selected.id} cwd={selected.path} />
+                  <TerminalView key={selected.id} projectId={selected.id} />
                 )}
                 {activeTab === "readme" && <MarkdownView key={selected.id} project={selected} />}
                 {activeTab === "bot" && (
@@ -861,28 +941,28 @@ function App() {
                   <div className="info-table">
                     {(
                       [
-                        ["id", selected.id],
-                        ["path", selected.path],
-                        ["type", selected.kind + (selected.subtype ? ` / ${selected.subtype}` : "")],
-                        ["framework", selected.framework ?? "-"],
-                        ["runtime", selected.runtime ?? "-"],
-                        ["package manager", selected.packageManager ?? "-"],
-                        ["start command", selected.startCommand ?? "-"],
-                        ["default port", selected.defaultPort?.toString() ?? "-"],
-                        ["env files", selected.envFiles.join(", ") || "-"],
-                        ["lockfiles", selected.lockfiles.join(", ") || "-"],
+                        ["Project ID", selected.id],
+                        ["Path", selected.path],
+                        ["Type", t(selected.kind) + (selected.subtype ? ` / ${selected.subtype}` : "")],
+                        ["Framework", selected.framework ?? "-"],
+                        ["Runtime", selected.runtime ?? "-"],
+                        ["Package manager", selected.packageManager ?? "-"],
+                        ["Start command", selected.startCommand ?? "-"],
+                        ["Default port", selected.defaultPort?.toString() ?? "-"],
+                        ["Env files", selected.envFiles.join(", ") || "-"],
+                        ["Lockfiles", selected.lockfiles.join(", ") || "-"],
                         [
-                          "dependencies",
+                          "Dependencies",
                           selected.depsInstalled == null
                             ? "-"
                             : selected.depsInstalled
-                              ? "installed"
-                              : "missing",
+                              ? t("Installed")
+                              : t("Missing"),
                         ],
                       ] as [string, string][]
                     ).map(([k, v]) => (
                       <div className="info-row" key={k}>
-                        <span className="info-key">{k}</span>
+                        <span className="info-key">{t(k)}</span>
                         <span className="info-val">{v}</span>
                       </div>
                     ))}
@@ -900,22 +980,22 @@ function App() {
         <Modal.Backdrop isOpen={fileServerAsk !== null} onOpenChange={(open) => { if (!open) setFileServerAsk(null); }}>
           <Modal.Container size="md" placement="center">
             <Modal.Dialog>
-              <Button slot="close" size="sm" isIconOnly variant="ghost" className="dialog-close" aria-label="Close"><X size={16} /></Button>
+              <Button slot="close" size="sm" isIconOnly variant="ghost" className="dialog-close" aria-label={t("Close")}><X size={16} /></Button>
               <Modal.Header>
-                <Modal.Heading className="modal-head-hero"><FolderOpen size={16} /> Serve this folder?</Modal.Heading>
+                <Modal.Heading className="modal-head-hero"><FolderOpen size={16} /> {t("Serve this folder?")}</Modal.Heading>
               </Modal.Header>
               <Modal.Body>
-                <p><code className="inline-code">{fileServerAsk?.name}</code> can be served over HTTP and opened in a browser.</p>
-                <p className="dim">FoldDeck remembers your choice for this project. You can change the default in Settings → Projects → File servers.</p>
+                <p><Message source="Open {name} over HTTP in a browser." values={{ name: <code className="inline-code">{fileServerAsk?.name}</code> }} /></p>
+                <p className="dim">{t("FoldDeck remembers your choice for this project. You can change the default in Settings → Projects → File servers.")}</p>
               </Modal.Body>
               <Modal.Footer>
                 {(["python", "builtin"] as const).map((mode) => (
                   <Button key={mode} variant={mode === "builtin" ? "primary" : "secondary"} onPress={() => {
                     if (!fileServerAsk) return;
                     setFileServerAsk(null);
-                    void startFileServer(fileServerAsk.id, mode);
+                    void start(fileServerAsk, mode);
                   }}>
-                    {mode === "builtin" ? "Built-in file server" : "Python (http.server)"}
+                    {mode === "builtin" ? t("Built-in file server") : "Python (http.server)"}
                   </Button>
                 ))}
               </Modal.Footer>
@@ -931,7 +1011,7 @@ function App() {
 
       {confirmationDialog}
 
-      {dragging && <div className="drop-overlay">Drop folder to add</div>}
+      {dragging && <div className="drop-overlay">{t("Drop folder to add")}</div>}
     </div>
   );
 }

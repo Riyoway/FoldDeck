@@ -1,3 +1,4 @@
+import { useLocale } from "@/i18n";
 import { Button, Link } from "@heroui/react";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -51,6 +52,7 @@ function DocImage({
 }
 
 export default function MarkdownView({ project }: { project: ProjectInfo }) {
+  const { t } = useLocale();
   const docs = project.docs ?? [];
   const [active, setActive] = useState(docs[0] ?? "");
   const [content, setContent] = useState("");
@@ -72,7 +74,7 @@ export default function MarkdownView({ project }: { project: ProjectInfo }) {
   }, [project.id, active]);
 
   if (docs.length === 0) {
-    return <Empty className="md-view md-empty"><EmptyHeader><EmptyDescription>No Markdown files found in this project.</EmptyDescription></EmptyHeader></Empty>;
+    return <Empty className="md-view md-empty"><EmptyHeader><EmptyDescription>{t("No Markdown files found in this project.")}</EmptyDescription></EmptyHeader></Empty>;
   }
 
   const activeDir = active.includes("/") ? active.slice(0, active.lastIndexOf("/")) : "";
@@ -95,7 +97,7 @@ export default function MarkdownView({ project }: { project: ProjectInfo }) {
       )}
       <div className="md-body">
         {error ? (
-          <div className="dim">{error}</div>
+          <div className="dim">{t(error)}</div>
         ) : (
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}

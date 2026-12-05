@@ -1,3 +1,4 @@
+import { useLocale } from "@/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -9,11 +10,13 @@ interface Confirmation {
   description: string;
   action: string;
   details?: string;
+  findings?: string[];
 }
 
 export type ConfirmAction = (request: Confirmation) => Promise<boolean>;
 
 export function useActionConfirmation() {
+  const { t } = useLocale();
   const [request, setRequest] = useState<Confirmation | null>(null);
   const pending = useRef<((confirmed: boolean) => void) | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -39,6 +42,9 @@ export function useActionConfirmation() {
     pending.current = null;
   }, []);
 
+  const details = request?.findings?.length
+    ? [request.details, "", ...request.findings.map((finding) => "- " + t(finding))].join("\n")
+    : request?.details;
   const dialog = (
     <AlertDialog open={request !== null} onOpenChange={(open) => { if (!open) settle(false); }}>
       <AlertDialogContent onCloseAutoFocus={(event) => {
@@ -46,13 +52,13 @@ export function useActionConfirmation() {
         if (returnFocus.current?.isConnected) returnFocus.current.focus();
       }}>
         <AlertDialogHeader>
-          <AlertDialogTitle>{request?.title}</AlertDialogTitle>
-          <AlertDialogDescription>{request?.description}</AlertDialogDescription>
+          <AlertDialogTitle>{request && t(request.title)}</AlertDialogTitle>
+          <AlertDialogDescription>{request && t(request.description)}</AlertDialogDescription>
         </AlertDialogHeader>
-        {request?.details && <pre className="confirmation-details">{request.details}</pre>}
+        {details && <pre className="confirmation-details">{details}</pre>}
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={() => settle(true)}>{request?.action}</AlertDialogAction>
+          <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={() => settle(true)}>{request && t(request.action)}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

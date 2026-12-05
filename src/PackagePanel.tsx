@@ -1,3 +1,4 @@
+import { useLocale } from "@/i18n";
 import { Button, Spinner, Tooltip } from "@heroui/react";
 import { Table, TableBody, TableRow, TableCell } from "@/components/ui/table";
 import { useState } from "react";
@@ -30,6 +31,7 @@ function runCommand(pm: string, script: string): string {
 }
 
 export default function PackagePanel({ project, onChanged, onRan, onError, confirmAction }: Props) {
+  const { t } = useLocale();
   const pm = project.packageManager ?? "npm";
   const scripts = Object.entries(project.scripts);
   const isNode = ["npm", "pnpm", "yarn", "bun"].includes(pm);
@@ -47,9 +49,9 @@ export default function PackagePanel({ project, onChanged, onRan, onError, confi
 
   const reinstall = async () => {
     if (!await confirmAction({
-      title: "Reinstall dependencies?",
-      description: "Remove node_modules and run " + pm + " install. Your lockfiles are kept.",
-      action: "Reinstall",
+      title: t("Reinstall dependencies?"),
+      description: t("Remove node_modules and run {command}. Your lockfiles are kept.", { command: `${pm} install` }),
+      action: t("Reinstall"),
     })) return;
     call("reinstall_dependencies", { id: project.id });
   };
@@ -90,15 +92,15 @@ export default function PackagePanel({ project, onChanged, onRan, onError, confi
   return (
     <div className="pkg">
       <div className="pkg-summary">
-        <span className="info-key">manager</span>
+        <span className="info-key">{t("Package manager")}</span>
         <span className="info-val">{pm}</span>
-        <span className="info-key">lockfiles</span>
-        <span className="info-val">{project.lockfiles.join(", ") || "none"}</span>
+        <span className="info-key">{t("Lockfiles")}</span>
+        <span className="info-val">{project.lockfiles.join(", ") || "–"}</span>
         {project.depsInstalled != null && (
           <>
-            <span className="info-key">deps</span>
+            <span className="info-key">{t("Dependencies")}</span>
             <span className={`info-val ${project.depsInstalled ? "" : "warn-text"}`}>
-              {project.depsInstalled ? "installed" : "missing"}
+              {t(project.depsInstalled ? "Installed" : "Missing")}
             </span>
           </>
         )}
@@ -111,12 +113,12 @@ export default function PackagePanel({ project, onChanged, onRan, onError, confi
           onPress={() => call("install_dependencies", { id: project.id })}
         >
           <Download size={14} />
-          Install
+          {t("Install")}
         </Button>
         {isNode && (
           <Button size="md" variant="secondary" onPress={reinstall}>
             <RefreshCcw size={14} />
-            Reinstall
+            {t("Reinstall")}
           </Button>
         )}
         <Tooltip>
@@ -127,9 +129,9 @@ export default function PackagePanel({ project, onChanged, onRan, onError, confi
             onPress={runAudit}
           >
             {auditing && <Spinner size="sm" />}{!auditing && <ShieldAlert size={14} />}
-            {auditing ? "Auditing…" : "Audit"}
+            {auditing ? t("Auditing…") : t("Audit")}
           </Button>
-          <Tooltip.Content>{`Run ${rawAuditCommand}`}</Tooltip.Content>
+          <Tooltip.Content>{t("Run {command}", { command: rawAuditCommand })}</Tooltip.Content>
         </Tooltip>
       </div>
 
@@ -137,11 +139,11 @@ export default function PackagePanel({ project, onChanged, onRan, onError, confi
         <div className="audit-result">
           <div className="audit-summary">
             {totalVulns === 0 ? (
-              <span className="ok-text">No known vulnerabilities.</span>
+              <span className="ok-text">{t("No known vulnerabilities.")}</span>
             ) : (
               SEVERITY_ORDER.filter((s) => (audit.summary[s] ?? 0) > 0).map((s) => (
                 <span key={s} className={`sev sev-${s}`}>
-                  {s}: {audit.summary[s]}
+                  {t(s[0].toUpperCase() + s.slice(1))} · {audit.summary[s]}
                 </span>
               ))
             )}
@@ -151,7 +153,7 @@ export default function PackagePanel({ project, onChanged, onRan, onError, confi
               <TableBody>
                 {audit.advisories.map((a, i) => (
                   <TableRow key={i}>
-                    <TableCell className={`sev sev-${a.severity}`}>{a.severity}</TableCell>
+                    <TableCell className={`sev sev-${a.severity}`}>{t(a.severity[0]?.toUpperCase() + a.severity.slice(1))}</TableCell>
                     <TableCell className="pkg-script-name">{a.package}</TableCell>
                     <TableCell className="pkg-script-cmd">{a.title}</TableCell>
                   </TableRow>
@@ -171,7 +173,7 @@ export default function PackagePanel({ project, onChanged, onRan, onError, confi
                 <TableCell className="pkg-script-cmd">{cmd}</TableCell>
                 <TableCell className="pkg-script-btns">
                   <Tooltip>
-                    <Button isIconOnly size="md" variant="ghost" aria-label="Run script" onPress={() => runScript(name)}>
+                    <Button isIconOnly size="md" variant="ghost" aria-label={t("Run script")} onPress={() => runScript(name)}>
                       <Play size={14} />
                     </Button>
                     <Tooltip.Content>{`Run ${runCommand(pm, name)}`}</Tooltip.Content>
@@ -181,7 +183,7 @@ export default function PackagePanel({ project, onChanged, onRan, onError, confi
                       isIconOnly
                       size="md"
                       variant="ghost"
-                      aria-label="Set as start command"
+                      aria-label={t("Set as start command")}
                       onPress={async () => {
                         await call("set_start_command", { id: project.id, command: runCommand(pm, name) }, false);
                         onChanged();
@@ -189,7 +191,7 @@ export default function PackagePanel({ project, onChanged, onRan, onError, confi
                     >
                       <Pin size={14} />
                     </Button>
-                    <Tooltip.Content>Set as start command</Tooltip.Content>
+                    <Tooltip.Content>{t("Set as start command")}</Tooltip.Content>
                   </Tooltip>
                 </TableCell>
               </TableRow>
@@ -197,7 +199,7 @@ export default function PackagePanel({ project, onChanged, onRan, onError, confi
           </TableBody>
         </Table>
       )}
-      {scripts.length === 0 && <p className="dim">No scripts in package.json.</p>}
+      {scripts.length === 0 && <p className="dim">{t("No scripts in package.json.")}</p>}
     </div>
   );
 }
