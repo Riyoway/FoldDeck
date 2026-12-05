@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { terminalFontStack } from "@/lib/terminal-font";
 import "@xterm/xterm/css/xterm.css";
 import { getSetting } from "./settings";
 
@@ -45,7 +46,7 @@ export default function TerminalView({ projectId, cwd }: { projectId: string; cw
     if (!el) return;
 
     const term = new Terminal({
-      fontFamily: getSetting("terminalFontFamily"),
+      fontFamily: terminalFontStack(getSetting("terminalFontFamily")),
       fontSize: getSetting("terminalFontSize"),
       theme: THEME,
       cursorBlink: true,

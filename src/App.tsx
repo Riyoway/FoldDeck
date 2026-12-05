@@ -1,3 +1,9 @@
+import Hint from "@/components/hint";
+import { Alert, Button, Chip, Dropdown, Input, Label, Link, Modal, Tooltip } from "@heroui/react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ProjectPanes, WorkspacePanels } from "@/components/panes";
+import { useActionConfirmation } from "@/components/confirm-action";
+import { setPaneTransitionInput, transitionPane } from "@/lib/pane-transition";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -6,23 +12,18 @@ import { currentMonitor, getCurrentWindow, PhysicalPosition } from "@tauri-apps/
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  Button,
-  Chip,
-  Input,
-  Modal,
-  ModalBody,
-  ModalContent,
-  ModalFooter,
-  ModalHeader,
-  Tooltip,
-} from "@heroui/react";
-import {
+  Activity,
+  AlertTriangle,
   Check,
+  ChevronRight,
   Copy,
   ExternalLink,
   FolderOpen,
   GitBranch,
+  LayoutDashboard,
   Minus,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Pin,
   PinOff,
@@ -34,9 +35,9 @@ import {
   Square,
   Trash2,
   X,
-} from "lucide-react";
+} from "@/components/icons";
 import BotPanel from "./BotPanel";
-import ContextMenu, { type MenuItem, type MenuState } from "./ContextMenu";
+import ContextMenu, { type MenuItem } from "./ContextMenu";
 import Dashboard from "./Dashboard";
 import GitImportModal from "./GitImportModal";
 import LogView from "./LogView";
@@ -124,16 +125,14 @@ function App() {
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(getSetting("sidebarCollapsed"));
-  const [sidebarWidth, setSidebarWidth] = useState(getSetting("sidebarWidth"));
   const [fileServerAsk, setFileServerAsk] = useState<ProjectInfo | null>(null);
-  const [detailHeaderHeight, setDetailHeaderHeight] = useState(getSetting("detailHeaderHeight"));
-  const detailHeadRef = useRef<HTMLDivElement>(null);
-  const [menu, setMenu] = useState<MenuState | null>(null);
+  const { confirmAction, dialog: confirmationDialog } = useActionConfirmation();
   const [gitImportOpen, setGitImportOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [, setTick] = useState(0);
   const terminalRef = useRef<HTMLDivElement>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
 
   const refreshProjects = useCallback(async () => {
     setProjects(await invoke<ProjectInfo[]>("list_projects"));
@@ -243,6 +242,15 @@ function App() {
     setRenaming(false);
   }, [selectedId]);
 
+  const showWorkspaceView = (next: "dashboard" | "monitor") => {
+    transitionPane("view", () => {
+      setSelectedId(null);
+      setTopView(next);
+    }, { changed: selectedId !== null || topView !== next });
+  };
+
+  const openGitImport = () => setGitImportOpen(true);
+
   const addFolder = async () => {
     const picked = await open({ directory: true, multiple: true });
     if (picked) await addPaths(Array.isArray(picked) ? picked : [picked]);
@@ -276,7 +284,7 @@ function App() {
       await startFileServer(p.id, mode);
       return;
     }
-    if (p.startCommand && !(await confirmCommandAudit(p.startCommand))) return;
+    if (p.startCommand && !(await confirmCommandAudit(p.startCommand, confirmAction))) return;
     setLogs((prev) => ({ ...prev, [p.id]: [] }));
     await call("start_project", { id: p.id });
     setTab("logs");
@@ -293,8 +301,11 @@ function App() {
     setLogs((prev) => (prev[id]?.length ? prev : { ...prev, [id]: existing }));
   };
 
-  const selectProject = (id: string) => {
-    setSelectedId(id);
+  const selectProject = (id: string, nextTab?: Tab) => {
+    transitionPane(id === selectedId ? "tab" : "view", () => {
+      setSelectedId(id);
+      if (nextTab) setTab(nextTab);
+    }, { changed: id !== selectedId || (nextTab !== undefined && nextTab !== activeTab) });
     seedLogs(id);
   };
 
@@ -304,12 +315,6 @@ function App() {
     document.addEventListener("contextmenu", onCtx);
     return () => document.removeEventListener("contextmenu", onCtx);
   }, []);
-
-  const openMenu = (e: React.MouseEvent, items: MenuItem[]) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setMenu({ x: e.clientX, y: e.clientY, items });
-  };
 
   const projectMenuItems = (p: ProjectInfo): MenuItem[] => {
     const st = statuses[p.id];
@@ -337,7 +342,7 @@ function App() {
       ...(isRunning
         ? [{ key: "restart", label: "Restart", icon: <RotateCw size={14} />, onClick: () => call("restart_project", { id: p.id }) }]
         : []),
-      { key: "open", label: "Open & view logs", icon: <ScrollText size={14} />, onClick: () => { selectProject(p.id); setTab("logs"); } },
+      { key: "open", label: "Open & view logs", icon: <ScrollText size={14} />, onClick: () => selectProject(p.id, "logs") },
       ...(url
         ? [{ key: "browser", label: "Open in browser", icon: <ExternalLink size={14} />, onClick: () => openUrl(url) }]
         : []),
@@ -348,12 +353,10 @@ function App() {
     ];
   };
 
-  const projectContextMenu = (e: React.MouseEvent, p: ProjectInfo) => openMenu(e, projectMenuItems(p));
-  const generalContextMenu = (e: React.MouseEvent) =>
-    openMenu(e, [
-      { key: "add", label: "Add folder", icon: <Plus size={14} />, onClick: addFolder },
-      { key: "git", label: "Import from Git", icon: <GitBranch size={14} />, onClick: () => setGitImportOpen(true) },
-    ]);
+  const backgroundMenuItems: MenuItem[] = [
+    { key: "add", label: "Add folder", icon: <Plus size={14} />, onClick: addFolder },
+    { key: "git", label: "Import from Git", icon: <GitBranch size={14} />, onClick: openGitImport },
+  ];
 
   const handleGitImported = async (path: string) => {
     setGitImportOpen(false);
@@ -365,39 +368,16 @@ function App() {
       setError(String(e));
     }
   };
-  const logsContextMenu = (e: React.MouseEvent, id: string) =>
-    openMenu(e, [
-      { key: "copy", label: "Copy all logs", icon: <Copy size={14} />, onClick: () => navigator.clipboard.writeText((logs[id] ?? []).join("\n")) },
-    ]);
+  const logsMenuItems = (id: string): MenuItem[] => [
+    { key: "copy", label: "Copy all logs", icon: <Copy size={14} />, onClick: () => navigator.clipboard.writeText((logs[id] ?? []).join("\n")) },
+  ];
 
-  const setSidebar = (collapsed: boolean) => {
-    setSidebarCollapsed(collapsed);
-    setSetting("sidebarCollapsed", collapsed);
-  };
+  useEffect(() => {
+    setSetting("sidebarCollapsed", sidebarCollapsed);
+  }, [sidebarCollapsed]);
 
-  const changeSidebarWidth = (w: number) => {
-    setSidebarWidth(w);
-    setSetting("sidebarWidth", w);
-  };
-
-  const startHeaderResize = (e: React.PointerEvent) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = detailHeadRef.current?.offsetHeight ?? 160;
-    const set = (h: number) => {
-      const clamped = Math.min(window.innerHeight * 0.6, Math.max(48, h));
-      setDetailHeaderHeight(clamped);
-      setSetting("detailHeaderHeight", clamped);
-    };
-    const move = (ev: PointerEvent) => set(startH + ev.clientY - startY);
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      document.body.classList.remove("resizing-v");
-    };
-    document.body.classList.add("resizing-v");
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+  const toggleSidebar = () => {
+    transitionPane("workspace", () => setSidebarCollapsed((current) => !current));
   };
 
   const reorderProjects = (ids: string[]) => {
@@ -430,28 +410,119 @@ function App() {
   const activeTab = tabs.find(([t, , show]) => t === tab && show) ? tab : "logs";
 
   return (
-    <div className="app">
+    <div
+      className="app"
+      onKeyDownCapture={() => setPaneTransitionInput("keyboard")}
+      onPointerDownCapture={() => setPaneTransitionInput("pointer")}
+    >
       <header className="titlebar" data-tauri-drag-region>
-        <span className="brand" data-tauri-drag-region>
-          FoldDeck
-        </span>
-        <div className="titlebar-controls">
-          <button
-            className={`tb-btn ${view === "settings" ? "tb-btn-active" : ""}`}
-            title="Settings"
-            onClick={() => setView(view === "settings" ? "main" : "settings")}
-          >
-            <Settings size={17} />
-          </button>
-          <button className="tb-btn" title="Minimize" onClick={() => appWindow.minimize()}>
-            <Minus size={17} />
-          </button>
-          <button className="tb-btn" title="Maximize" onClick={() => appWindow.toggleMaximize()}>
-            <Square size={13} />
-          </button>
-          <button className="tb-btn tb-close" title="Close" onClick={() => appWindow.close()}>
-            <X size={17} />
-          </button>
+        <div className="titlebar-leading" role="group" aria-label="Workspace controls" data-tauri-drag-region>
+          {view === "settings" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="titlebar-action titlebar-menu"
+              aria-label="Back to workspace"
+              onPress={() => {
+                transitionPane("workspace", () => setView("main"));
+                settingsButtonRef.current?.focus();
+              }}
+            >
+              <ChevronRight size={14} className="rotate-180" />
+              Workspace
+            </Button>
+          ) : (
+            <>
+              <Hint text={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  isIconOnly
+                  className="titlebar-action"
+                  aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+                  aria-controls="project-sidebar"
+                  aria-expanded={!sidebarCollapsed}
+                  onPress={toggleSidebar}
+                >
+                  {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+                </Button>
+              </Hint>
+              <Dropdown>
+                <Button variant="ghost" size="sm" className="titlebar-action titlebar-menu">Projects</Button>
+                <Dropdown.Popover placement="bottom start" className="titlebar-menu-popover">
+                  <Dropdown.Menu aria-label="Projects">
+                    <Dropdown.Item id="add-folder" textValue="Add folder" onAction={addFolder}>
+                      <Plus size={15} />
+                      <Label>Add folder…</Label>
+                    </Dropdown.Item>
+                    <Dropdown.Item id="import-git" textValue="Import from Git" onAction={openGitImport}>
+                      <GitBranch size={15} />
+                      <Label>Import from Git…</Label>
+                    </Dropdown.Item>
+                  </Dropdown.Menu>
+                </Dropdown.Popover>
+              </Dropdown>
+              <Dropdown>
+                <Button variant="ghost" size="sm" className="titlebar-action titlebar-menu">View</Button>
+                <Dropdown.Popover placement="bottom start" className="titlebar-menu-popover">
+                  <Dropdown.Menu
+                    aria-label="View"
+                    selectionMode="single"
+                    selectedKeys={selectedId === null ? [topView] : []}
+                    onSelectionChange={(keys) => {
+                      if (keys === "all") return;
+                      const [key] = keys;
+                      if (key === "dashboard" || key === "monitor") showWorkspaceView(key);
+                    }}
+                  >
+                    <Dropdown.Item id="dashboard" textValue="Dashboard">
+                      <LayoutDashboard size={15} />
+                      <Label>Dashboard</Label>
+                      <Dropdown.ItemIndicator><Check size={14} /></Dropdown.ItemIndicator>
+                    </Dropdown.Item>
+                    <Dropdown.Item id="monitor" textValue="Monitor">
+                      <Activity size={15} />
+                      <Label>Monitor</Label>
+                      <Dropdown.ItemIndicator><Check size={14} /></Dropdown.ItemIndicator>
+                    </Dropdown.Item>
+                  </Dropdown.Menu>
+                </Dropdown.Popover>
+              </Dropdown>
+            </>
+          )}
+        </div>
+        <div className="titlebar-controls" data-tauri-drag-region>
+          <Hint text="Settings">
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              className="tb-btn tb-settings"
+              ref={settingsButtonRef}
+              aria-label="Settings"
+              aria-pressed={view === "settings"}
+              onPress={() => transitionPane("workspace", () => setView((current) => current === "settings" ? "main" : "settings"))}
+            >
+              <Settings size={15} />
+            </Button>
+          </Hint>
+          <div className="titlebar-window-actions" role="group" aria-label="Window controls">
+            <Hint text="Minimize">
+              <Button variant="ghost" size="sm" isIconOnly className="tb-btn" aria-label="Minimize" onPress={() => appWindow.minimize()}>
+                <Minus size={15} />
+              </Button>
+            </Hint>
+            <Hint text="Maximize">
+              <Button variant="ghost" size="sm" isIconOnly className="tb-btn" aria-label="Maximize" onPress={() => appWindow.toggleMaximize()}>
+                <Square size={14} />
+              </Button>
+            </Hint>
+            <Hint text="Close">
+              <Button variant="ghost" size="sm" isIconOnly className="tb-btn tb-close" aria-label="Close" onPress={() => appWindow.close()}>
+                <X size={15} />
+              </Button>
+            </Hint>
+          </div>
         </div>
       </header>
 
@@ -460,39 +531,29 @@ function App() {
       ) : (
         <>
       {error && (
-        <div className="error-bar">
-          <span>{error}</span>
-          <Button isIconOnly size="md" variant="light" className="ml-auto" aria-label="Dismiss error" onPress={() => setError(null)}>
+        <Alert status="danger" className="error-bar">
+          <Alert.Content><Alert.Description>{error}</Alert.Description></Alert.Content>
+          <Button isIconOnly size="md" variant="ghost" className="ml-auto" aria-label="Dismiss error" onPress={() => setError(null)}>
             <X size={14} />
           </Button>
-        </div>
+        </Alert>
       )}
 
-      <div className="body">
+      <WorkspacePanels collapsed={sidebarCollapsed} sidebar={
         <Sidebar
           projects={projects}
           statuses={statuses}
           selectedId={selectedId}
-          width={sidebarWidth}
           collapsed={sidebarCollapsed}
-          onToggle={() => setSidebar(!sidebarCollapsed)}
           topView={topView}
-          onSelectDashboard={() => {
-            setSelectedId(null);
-            setTopView("dashboard");
-          }}
-          onSelectMonitor={() => {
-            setSelectedId(null);
-            setTopView("monitor");
-          }}
+          onSelectDashboard={() => showWorkspaceView("dashboard")}
+          onSelectMonitor={() => showWorkspaceView("monitor")}
           onSelectProject={selectProject}
-          onAddFolder={addFolder}
           onReorder={reorderProjects}
-          onResize={changeSidebarWidth}
-          onProjectContextMenu={projectContextMenu}
-          onBackgroundContextMenu={generalContextMenu}
-          onImportGit={() => setGitImportOpen(true)}
+          projectMenuItems={projectMenuItems}
+          backgroundMenuItems={backgroundMenuItems}
         />
+      }>
 
         <main className="detail">
           {!selected ? (
@@ -512,34 +573,31 @@ function App() {
                 loaded={loaded}
                 onSelect={selectProject}
                 onStart={start}
+                onAddFolder={addFolder}
                 onStop={(id) => call("stop_project", { id })}
                 onChanged={refreshProjects}
-                onProjectContextMenu={projectContextMenu}
-                onBackgroundContextMenu={generalContextMenu}
+                projectMenuItems={projectMenuItems}
+                backgroundMenuItems={backgroundMenuItems}
               />
             )
           ) : (
-            <>
-              <div
-                className="detail-head"
-                ref={detailHeadRef}
-                style={
-                  detailHeaderHeight
-                    ? { height: detailHeaderHeight, overflowY: "auto" }
-                    : undefined
-                }
-              >
+            <Tabs
+              value={activeTab}
+              onValueChange={(key) => transitionPane("tab", () => setTab(key as Tab), { changed: key !== activeTab, target: key })}
+              className="project-tabs"
+            >
+              <ProjectPanes header={
+              <div className="detail-head">
                 <div className="detail-title">
                   {renaming ? (
                     <>
                       <Input
-                        size="md"
-                        variant="bordered"
+                        aria-label="Project display name"
                         className="rename-input"
                         value={nameDraft}
                         autoFocus
                         placeholder="Display name (empty = folder name)"
-                        onValueChange={setNameDraft}
+                        onChange={(event) => setNameDraft(event.currentTarget.value)}
                         onKeyDown={async (e) => {
                           if (e.key === "Enter") {
                             await invoke("set_project_name", {
@@ -555,7 +613,7 @@ function App() {
                       <Button
                         isIconOnly
                         size="md"
-                        variant="light"
+                        variant="ghost"
                         aria-label="Save name"
                         onPress={async () => {
                           await invoke("set_project_name", {
@@ -573,11 +631,11 @@ function App() {
                     <>
                       <ProjectIcon project={selected} size={18} />
                       <span className="detail-name">{selected.name}</span>
-                      <Tooltip content="Rename" size="md">
+                      <Tooltip>
                         <Button
                           isIconOnly
                           size="md"
-                          variant="light"
+                          variant="ghost"
                           aria-label="Rename"
                           onPress={() => {
                             setNameDraft(selected.name);
@@ -586,35 +644,35 @@ function App() {
                         >
                           <Pencil size={14} />
                         </Button>
+                        <Tooltip.Content>Rename</Tooltip.Content>
                       </Tooltip>
                     </>
                   )}
-                  <Chip size="md" variant="flat">
+                  <Chip size="md" variant="secondary"><Chip.Label>
                     {selected.framework ?? selected.kind}
-                  </Chip>
+                  </Chip.Label></Chip>
                   {selected.subtype === "discord" && (
-                    <Chip size="md" variant="flat">
+                    <Chip size="md" variant="secondary"><Chip.Label>
                       discord bot
-                    </Chip>
+                    </Chip.Label></Chip>
                   )}
                   {selected.runtime && (
-                    <Chip size="md" variant="flat" className="chip-dim">
+                    <Chip size="md" variant="secondary" className="chip-dim"><Chip.Label>
                       {selected.runtime}
-                    </Chip>
+                    </Chip.Label></Chip>
                   )}
                   {selected.packageManager && (
-                    <Chip size="md" variant="flat" className="chip-dim">
+                    <Chip size="md" variant="secondary" className="chip-dim"><Chip.Label>
                       {selected.packageManager}
-                    </Chip>
+                    </Chip.Label></Chip>
                   )}
                 </div>
-                <div
+                <Hint text="Open folder"><Button variant="ghost" size="sm"
                   className="detail-path"
-                  title="Open folder"
-                  onClick={() => invoke("open_folder", { path: selected.path })}
+                  onPress={() => invoke("open_folder", { path: selected.path })}
                 >
                   {selected.path}
-                </div>
+                </Button></Hint>
                 <div className="detail-status">
                   {isRunning ? (
                     <>
@@ -624,29 +682,29 @@ function App() {
                       {url && (
                         <span className="url-item">
                           <span className="dim url-label">Local</span>
-                          <a
-                            href="#"
+                          <Link
+                            href={url}
                             onClick={(e) => {
                               e.preventDefault();
                               openUrl(url);
                             }}
                           >
                             {url.replace(/^https?:\/\//, "")}
-                          </a>
+                          </Link>
                         </span>
                       )}
                       {st?.networkUrl && (
                         <span className="url-item">
                           <span className="dim url-label">Network</span>
-                          <a
-                            href="#"
+                          <Link
+                            href={st.networkUrl}
                             onClick={(e) => {
                               e.preventDefault();
                               openUrl(st.networkUrl!);
                             }}
                           >
                             {st.networkUrl.replace(/^https?:\/\//, "")}
-                          </a>
+                          </Link>
                         </span>
                       )}
                     </>
@@ -671,7 +729,7 @@ function App() {
                 {selected.warnings.length > 0 && (
                   <div className="detail-warnings">
                     {selected.warnings.map((w, i) => (
-                      <div key={i}>⚠ {w}</div>
+                      <div key={i}><AlertTriangle size={14} /> {w}</div>
                     ))}
                   </div>
                 )}
@@ -680,28 +738,25 @@ function App() {
                     <>
                       <Button
                         size="md"
-                        color="danger"
-                        variant="flat"
-                        startContent={<Square size={14} />}
+                        variant="danger-soft"
                         onPress={() => call("stop_project", { id: selected.id })}
                       >
+                        <Square size={14} />
                         Stop
                       </Button>
                       <Button
                         size="md"
-                        variant="flat"
-                        startContent={<RotateCw size={14} />}
+                        variant="secondary"
                         onPress={() => call("restart_project", { id: selected.id })}
                       >
+                        <RotateCw size={14} />
                         Restart
                       </Button>
                     </>
                   ) : (
                     <Button
                       size="md"
-                      color="primary"
-                      variant="flat"
-                      startContent={<Play size={14} />}
+                      variant="primary"
                       onPress={() => start(selected)}
                       isDisabled={
                         !selected.startCommand &&
@@ -709,66 +764,64 @@ function App() {
                         selected.kind !== "unknown"
                       }
                     >
+                      <Play size={14} />
                       Start
                     </Button>
                   )}
                   {url && (
                     <Button
                       size="md"
-                      variant="flat"
-                      startContent={<ExternalLink size={14} />}
+                      variant="secondary"
                       onPress={() => openUrl(url)}
                     >
+                      <ExternalLink size={14} />
                       Open
                     </Button>
                   )}
                   <Button
                     size="md"
-                    variant="flat"
-                    startContent={<FolderOpen size={14} />}
+                    variant="secondary"
                     onPress={() => invoke("open_folder", { path: selected.path })}
                   >
+                    <FolderOpen size={14} />
                     Folder
                   </Button>
-                  <Tooltip content="Remove from FoldDeck (files are kept)" size="md">
+                  <Tooltip>
                     <Button
                       size="md"
-                      variant="light"
+                      variant="ghost"
                       className="ml-auto"
-                      startContent={<Trash2 size={14} />}
                       onPress={() => remove(selected.id)}
                     >
+                      <Trash2 size={14} />
                       Remove
                     </Button>
+                    <Tooltip.Content>Remove from FoldDeck (files are kept)</Tooltip.Content>
                   </Tooltip>
                 </div>
               </div>
 
-              <div className="tabbar">
-                {tabs
-                  .filter(([, , show]) => show)
-                  .map(([t, label]) => (
-                    <button
-                      key={t}
-                      className={`tab ${activeTab === t ? "tab-active" : ""}`}
-                      onClick={() => setTab(t)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-              </div>
-
-              <div className="detail-resize" onPointerDown={startHeaderResize} title="Drag to resize" />
-
-              <div className="tab-content">
+              } tabs={
+                <div className="tabbar">
+                  <TabsList aria-label="Project details" variant="line">
+                    {tabs.filter(([, , show]) => show).map(([id, label]) => (
+                      <TabsTrigger key={id} value={id}>{label}</TabsTrigger>
+                    ))}
+                  </TabsList>
+                </div>
+              }>
+              <TabsContent value={activeTab} key={activeTab} className="tab-content">
                 {activeTab === "logs" && (
+                  <ContextMenu items={logsMenuItems(selected.id)}>
                   <div
                     className="terminal"
                     ref={terminalRef}
-                    onContextMenu={(e) => logsContextMenu(e, selected.id)}
+                    tabIndex={0}
+                    aria-label="Project logs"
                   >
                     <LogView lines={logs[selected.id] ?? []} />
                   </div>
+                  </ContextMenu>
                 )}
                 {activeTab === "terminal" && (
                   <TerminalView key={selected.id} projectId={selected.id} cwd={selected.path} />
@@ -801,6 +854,7 @@ function App() {
                     onChanged={refreshProjects}
                     onRan={() => setTab("logs")}
                     onError={setError}
+                    confirmAction={confirmAction}
                   />
                 )}
                 {activeTab === "info" && (
@@ -834,63 +888,40 @@ function App() {
                     ))}
                   </div>
                 )}
-              </div>
-            </>
+              </TabsContent>
+              </ProjectPanes>
+            </Tabs>
           )}
         </main>
-      </div>
+      </WorkspacePanels>
         </>
       )}
 
-      <Modal
-        isOpen={!!fileServerAsk}
-        onClose={() => setFileServerAsk(null)}
-        size="md"
-        placement="center"
-        backdrop="opaque"
-      >
-        <ModalContent>
-          {(onClose) => (
-            <>
-              <ModalHeader className="modal-head-hero">
-                <FolderOpen size={16} aria-hidden="true" /> Serve this folder?
-              </ModalHeader>
-              <ModalBody>
-                <p>
-                  <code className="inline-code">{fileServerAsk?.name}</code> doesn't look like an
-                  app, but you can serve its files over HTTP and browse them from a browser.
-                </p>
-                <p className="dim" style={{ fontSize: "12.5px" }}>
-                  Your choice is remembered for this project, change it anytime in Settings →
-                  Servers.
-                </p>
-              </ModalBody>
-              <ModalFooter>
-                <Button
-                  variant="flat"
-                  onPress={() => {
-                    const p = fileServerAsk!;
-                    onClose();
-                    startFileServer(p.id, "python");
-                  }}
-                >
-                  Python (http.server)
-                </Button>
-                <Button
-                  color="primary"
-                  onPress={() => {
-                    const p = fileServerAsk!;
-                    onClose();
-                    startFileServer(p.id, "builtin");
-                  }}
-                >
-                  Built-in file server
-                </Button>
-              </ModalFooter>
-            </>
-          )}
-        </ModalContent>
-      </Modal>
+        <Modal.Backdrop isOpen={fileServerAsk !== null} onOpenChange={(open) => { if (!open) setFileServerAsk(null); }}>
+          <Modal.Container size="md" placement="center">
+            <Modal.Dialog>
+              <Button slot="close" size="sm" isIconOnly variant="ghost" className="dialog-close" aria-label="Close"><X size={16} /></Button>
+              <Modal.Header>
+                <Modal.Heading className="modal-head-hero"><FolderOpen size={16} /> Serve this folder?</Modal.Heading>
+              </Modal.Header>
+              <Modal.Body>
+                <p><code className="inline-code">{fileServerAsk?.name}</code> can be served over HTTP and opened in a browser.</p>
+                <p className="dim">FoldDeck remembers your choice for this project. You can change the default in Settings → Projects → File servers.</p>
+              </Modal.Body>
+              <Modal.Footer>
+                {(["python", "builtin"] as const).map((mode) => (
+                  <Button key={mode} variant={mode === "builtin" ? "primary" : "secondary"} onPress={() => {
+                    if (!fileServerAsk) return;
+                    setFileServerAsk(null);
+                    void startFileServer(fileServerAsk.id, mode);
+                  }}>
+                    {mode === "builtin" ? "Built-in file server" : "Python (http.server)"}
+                  </Button>
+                ))}
+              </Modal.Footer>
+            </Modal.Dialog>
+          </Modal.Container>
+        </Modal.Backdrop>
 
       <GitImportModal
         open={gitImportOpen}
@@ -898,7 +929,7 @@ function App() {
         onImported={handleGitImported}
       />
 
-      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
+      {confirmationDialog}
 
       {dragging && <div className="drop-overlay">Drop folder to add</div>}
     </div>

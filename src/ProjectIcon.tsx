@@ -1,4 +1,4 @@
-import { AppWindow, Boxes, Folder, Globe, Server, Terminal } from "lucide-react";
+import { AppWindow, Boxes, Folder, Globe, Server, Terminal } from "@/components/icons";
 import {
   siAdonisjs,
   siAngular,

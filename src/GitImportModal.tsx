@@ -1,8 +1,8 @@
+import { Alert, Button, Input, Label, Modal, Spinner, TextField } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Button, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from "@heroui/react";
-import { GitBranch } from "lucide-react";
+import { GitBranch, X } from "@/components/icons";
 import { getSetting } from "./settings";
 
 interface Props {
@@ -18,6 +18,7 @@ export default function GitImportModal({ open, onClose, onImported }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<HTMLPreElement>(null);
+  const inFlight = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -43,6 +44,8 @@ export default function GitImportModal({ open, onClose, onImported }: Props) {
   }, [log]);
 
   const doImport = async () => {
+    if (inFlight.current || !url.trim()) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     setLog([]);
@@ -55,50 +58,53 @@ export default function GitImportModal({ open, onClose, onImported }: Props) {
     } catch (e) {
       setError(String(e));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
 
   return (
-    <Modal isOpen={open} onClose={() => !busy && onClose()} size="lg" placement="center" backdrop="opaque">
-      <ModalContent>
-        <ModalHeader className="modal-head-hero">
-          <GitBranch size={16} aria-hidden="true" /> Import from Git
-        </ModalHeader>
-        <ModalBody>
-          <Input
-            size="md"
-            variant="bordered"
-            label="Repository URL"
-            placeholder="https://github.com/user/repo.git"
-            value={url}
-            onValueChange={setUrl}
-            isDisabled={busy}
-            autoFocus
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && url.trim() && !busy) doImport();
-            }}
-          />
-          <p className="dim git-dest">
+      <Modal.Backdrop
+        isOpen={open}
+        onOpenChange={(next) => { if (!next && !inFlight.current) onClose(); }}
+        isDismissable={!busy}
+        isKeyboardDismissDisabled={busy}
+      >
+        <Modal.Container size="lg" placement="center">
+          <Modal.Dialog>
+            {!busy && <Button slot="close" size="sm" isIconOnly variant="ghost" className="dialog-close" aria-label="Close"><X size={16} /></Button>}
+            <Modal.Header>
+              <Modal.Heading className="modal-head-hero"><GitBranch size={16} /> Import from Git</Modal.Heading>
+            </Modal.Header>
+            <Modal.Body>
+              <TextField value={url} onChange={setUrl} isDisabled={busy}>
+                <Label>Repository URL</Label>
+                <Input
+                  placeholder="https://github.com/user/repo.git"
+                  autoFocus
+                  onKeyDown={(event) => { if (event.key === "Enter") void doImport(); }}
+                />
+              </TextField>
+              <p className="dim git-dest">
             Clones into <code className="inline-code">{destDir || "…"}</code>, change it in
-            Settings → Git.
+            Settings → Projects → Git imports.
           </p>
-          {error && <div className="error-bar git-error">{error}</div>}
+          {error && <Alert status="danger"><Alert.Content><Alert.Description>{error}</Alert.Description></Alert.Content></Alert>}
           {(busy || log.length > 0) && (
             <pre className="git-log" ref={logRef}>
               {log.join("\n") || "Starting clone…"}
             </pre>
           )}
-        </ModalBody>
-        <ModalFooter>
-          <Button variant="flat" onPress={onClose} isDisabled={busy}>
-            Cancel
-          </Button>
-          <Button color="primary" onPress={doImport} isDisabled={!url.trim()} isLoading={busy}>
-            {busy ? "Cloning…" : "Clone & add"}
-          </Button>
-        </ModalFooter>
-      </ModalContent>
-    </Modal>
+        </Modal.Body>
+            <Modal.Footer>
+              <Button variant="secondary" onPress={onClose} isDisabled={busy}>Cancel</Button>
+              <Button variant="primary" onPress={doImport} isDisabled={!url.trim()} isPending={busy}>
+                {busy && <Spinner size="sm" />}
+                {busy ? "Cloning…" : "Clone & add"}
+              </Button>
+            </Modal.Footer>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
   );
 }

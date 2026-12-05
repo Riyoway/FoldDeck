@@ -1,6 +1,8 @@
+import { Button, Link } from "@heroui/react";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
@@ -70,7 +72,7 @@ export default function MarkdownView({ project }: { project: ProjectInfo }) {
   }, [project.id, active]);
 
   if (docs.length === 0) {
-    return <div className="md-view md-empty dim">No markdown docs found in this project.</div>;
+    return <Empty className="md-view md-empty"><EmptyHeader><EmptyDescription>No Markdown files found in this project.</EmptyDescription></EmptyHeader></Empty>;
   }
 
   const activeDir = active.includes("/") ? active.slice(0, active.lastIndexOf("/")) : "";
@@ -80,13 +82,14 @@ export default function MarkdownView({ project }: { project: ProjectInfo }) {
       {docs.length > 1 && (
         <div className="env-tabs">
           {docs.map((d) => (
-            <button
+            <Button variant="ghost" size="sm"
               key={d}
               className={`env-tab ${d === active ? "env-tab-active" : ""}`}
-              onClick={() => setActive(d)}
+              aria-pressed={d === active}
+              onPress={() => setActive(d)}
             >
               {d}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -99,7 +102,7 @@ export default function MarkdownView({ project }: { project: ProjectInfo }) {
             rehypePlugins={[rehypeRaw, [rehypeSanitize, SANITIZE_SCHEMA]]}
             components={{
               a: ({ href, children }) => (
-                <a
+                <Link
                   href={href}
                   onClick={(e) => {
                     e.preventDefault();
@@ -108,7 +111,7 @@ export default function MarkdownView({ project }: { project: ProjectInfo }) {
                   }}
                 >
                   {children}
-                </a>
+                </Link>
               ),
               img: ({ src, node: _node, ...rest }) => {
                 const s = typeof src === "string" ? src : "";

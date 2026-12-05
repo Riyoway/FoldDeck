@@ -1,8 +1,8 @@
+import { Button } from "@heroui/react";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Button } from "@heroui/react";
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink } from "@/components/icons";
 import type { ProjectInfo, ProjectStatus } from "./App";
 
 interface EnvEntry {
@@ -101,19 +101,19 @@ export default function BotPanel({ project, status, logs }: Props) {
       <div className="bot-actions">
         <Button
           size="md"
-          variant="flat"
-          startContent={<ExternalLink size={14} />}
+          variant="secondary"
           onPress={() => openUrl("https://discord.com/developers/applications")}
         >
+          <ExternalLink size={14} />
           Developer Portal
         </Button>
         <Button
           size="md"
-          variant="flat"
+          variant="secondary"
           isDisabled={!inviteUrl}
-          startContent={copied ? <Check size={14} /> : <Copy size={14} />}
           onPress={copyInvite}
         >
+          {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? "Copied" : "Copy Invite URL"}
         </Button>
       </div>

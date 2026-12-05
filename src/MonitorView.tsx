@@ -1,9 +1,11 @@
+import { Button } from "@heroui/react";
+import { TableHead, Table, TableHeader, TableRow, TableBody, TableCell } from "@/components/ui/table";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Button } from "@heroui/react";
-import { ExternalLink, RotateCw, Square } from "lucide-react";
+import { ChevronDown, ExternalLink, RotateCw, Square } from "@/components/icons";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import ProjectIcon from "./ProjectIcon";
 import { formatUptime, type ProjectInfo, type ProjectStatus } from "./App";
 
@@ -137,13 +139,17 @@ export default function MonitorView({
   const memLabel = totalMem >= 1024 ? `${(totalMem / 1024).toFixed(2)} GB` : `${totalMem.toFixed(0)} MB`;
 
   const sortHead = (key: SortKey, label: string, cls = "") => (
-    <th
-      className={`${cls} mon-sortable ${sort.key === key ? "mon-sorted" : ""}`}
-      onClick={() => setSort((s) => (s.key === key ? { key, dir: (s.dir * -1) as 1 | -1 } : { key, dir: -1 }))}
-    >
-      {label}
-      {sort.key === key && <span className="mon-sort-dir">{sort.dir === -1 ? "▾" : "▴"}</span>}
-    </th>
+    <TableHead className={cls} aria-sort={sort.key === key ? (sort.dir === -1 ? "descending" : "ascending") : undefined}>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="mon-sortable"
+        onPress={() => setSort((current) => ({ key, dir: current.key === key && current.dir === -1 ? 1 : -1 }))}
+      >
+        {label}
+        {sort.key === key && <ChevronDown size={12} className={sort.dir === 1 ? "rotate-180" : undefined} />}
+      </Button>
+    </TableHead>
   );
 
   return (
@@ -187,40 +193,39 @@ export default function MonitorView({
         )}
         <Button
           size="sm"
-          variant="flat"
-          color="danger"
+          variant="danger-soft"
           className="mon-stop"
-          startContent={<Square size={13} />}
           onPress={onStopAll}
           isDisabled={!running.length}
         >
+          <Square size={13} />
           Stop all
         </Button>
       </div>
 
       {running.length === 0 ? (
-        <div className="mon-empty">
-          <span className="dim">no processes running</span>
-          <span className="mon-empty-hint dim">
-            start a project from the dashboard to see live CPU / memory
-          </span>
-        </div>
+        <Empty className="mon-empty">
+          <EmptyHeader>
+            <EmptyTitle>No processes running</EmptyTitle>
+            <EmptyDescription>Start a project from the dashboard to see live CPU and memory.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
         <div className="mon-table-wrap">
-          <table className="mon-table">
-            <thead>
-              <tr>
-                <th className="mon-col-icon"></th>
+          <Table className="mon-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="mon-col-icon"></TableHead>
                 {sortHead("name", "Project")}
-                <th className="mon-col-pid mon-num">PID</th>
+                <TableHead className="mon-col-pid mon-num">PID</TableHead>
                 {sortHead("cpu", "CPU", "mon-num")}
                 {sortHead("mem", "Memory", "mon-num")}
                 {sortHead("uptime", "Uptime", "mon-num")}
-                <th className="mon-col-port mon-num">Port</th>
-                <th className="mon-col-act"></th>
-              </tr>
-            </thead>
-            <tbody>
+                <TableHead className="mon-col-port mon-num">Port</TableHead>
+                <TableHead className="mon-col-act"></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {rows.map((p) => {
                 const st = statuses[p.id];
                 const ps = statMap[p.id];
@@ -229,21 +234,21 @@ export default function MonitorView({
                 const warn =
                   (st?.crashCount ?? 0) > 0 || (st?.lastExitCode != null && st.lastExitCode !== 0);
                 return (
-                  <tr
+                  <TableRow
                     key={p.id}
                     tabIndex={0}
                     onClick={() => onSelect(p.id)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
+                      if (e.currentTarget === e.target && (e.key === "Enter" || e.key === " ")) {
                         e.preventDefault();
                         onSelect(p.id);
                       }
                     }}
                   >
-                    <td className="mon-col-icon">
+                    <TableCell className="mon-col-icon">
                       <ProjectIcon project={p} size={15} />
-                    </td>
-                    <td className="mon-col-name">
+                    </TableCell>
+                    <TableCell className="mon-col-name">
                       <span
                         className={`st ${warn ? "st-warn" : "st-on"}`}
                         title={
@@ -256,9 +261,9 @@ export default function MonitorView({
                       <span className="mon-path dim" title={p.path}>
                         {p.path.split(/[\\/]/).filter(Boolean).slice(-2).join("/")}
                       </span>
-                    </td>
-                    <td className="mon-num dim">{ps?.pid ? ps.pid : "-"}</td>
-                    <td className="mon-num mon-cpu">
+                    </TableCell>
+                    <TableCell className="mon-num dim">{ps?.pid ? ps.pid : "-"}</TableCell>
+                    <TableCell className="mon-num mon-cpu">
                       <span className="mon-cell">
                         {histRef.current[p.id] && (
                           <Spark series={histRef.current[p.id]} w={54} h={16} />
@@ -269,8 +274,8 @@ export default function MonitorView({
                           <span className="mon-val">{ps.cpu != null ? `${ps.cpu.toFixed(0)}%` : "-"}</span>
                         )}
                       </span>
-                    </td>
-                    <td className="mon-num mon-mem">
+                    </TableCell>
+                    <TableCell className="mon-num mon-mem">
                       <span className="mon-cell">
                         {ps?.memMb != null && (
                           <span
@@ -288,32 +293,32 @@ export default function MonitorView({
                           {ps?.memMb != null ? `${ps.memMb.toFixed(0)} MB` : "-"}
                         </span>
                       </span>
-                    </td>
-                    <td className="mon-num dim">{formatUptime(st?.startedAt) || "-"}</td>
-                    <td className="mon-num dim">{port ?? "-"}</td>
-                    <td className="mon-col-act" onClick={(e) => e.stopPropagation()}>
-                      <Button isIconOnly size="sm" variant="light" aria-label="Stop" onPress={() => onStop(p.id)}>
+                    </TableCell>
+                    <TableCell className="mon-num dim">{formatUptime(st?.startedAt) || "-"}</TableCell>
+                    <TableCell className="mon-num dim">{port ?? "-"}</TableCell>
+                    <TableCell className="mon-col-act" onClick={(e) => e.stopPropagation()}>
+                      <Button isIconOnly size="sm" variant="ghost" aria-label="Stop" onPress={() => onStop(p.id)}>
                         <Square size={14} />
                       </Button>
-                      <Button isIconOnly size="sm" variant="light" aria-label="Restart" onPress={() => onRestart(p.id)}>
+                      <Button isIconOnly size="sm" variant="ghost" aria-label="Restart" onPress={() => onRestart(p.id)}>
                         <RotateCw size={14} />
                       </Button>
                       <Button
                         isIconOnly
                         size="sm"
-                        variant="light"
+                        variant="ghost"
                         aria-label="Open"
                         isDisabled={!url}
                         onPress={() => url && openUrl(url)}
                       >
                         <ExternalLink size={14} />
                       </Button>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       )}
     </div>

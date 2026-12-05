@@ -1,3 +1,123 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@import "@heroui/styles";
+@import "tw-animate-css";
+
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+@custom-variant data-vertical (&[data-orientation="vertical"]);
+@custom-variant data-active (&[data-state="active"]);
+@custom-variant data-open (&[data-state="open"]);
+@custom-variant data-closed (&[data-state="closed"]);
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0b0b0c;
+  --foreground: #e6e6e6;
+  --surface: #141416;
+  --surface-secondary: #1c1c1f;
+  --surface-tertiary: #242428;
+  --surface-foreground: var(--foreground);
+  --surface-secondary-foreground: var(--foreground);
+  --surface-tertiary-foreground: var(--foreground);
+  --overlay: #19191b;
+  --overlay-foreground: var(--foreground);
+  --default: #27272b;
+  --default-foreground: var(--foreground);
+  --border: #26262a;
+  --separator: var(--border);
+  --muted: #8a8a93;
+  --accent: #e4e4e7;
+  --accent-foreground: var(--background);
+  --focus: #b3b3bc;
+  --field-background: #0e0e10;
+  --field-foreground: var(--foreground);
+  --field-border: #35353b;
+  --field-placeholder: var(--muted);
+  --field-radius: 0.5rem;
+  --danger: #c9484c;
+  --danger-foreground: #fff;
+  --success: #3fb950;
+  --warning: #cac2b5;
+  --radius: 0.5rem;
+  --ring: var(--focus);
+  --input: var(--field-border);
+  --primary: var(--accent);
+  --primary-foreground: var(--accent-foreground);
+  --secondary: var(--surface-secondary);
+  --secondary-foreground: var(--foreground);
+  --popover: var(--overlay);
+  --popover-foreground: var(--overlay-foreground);
+  --card: var(--surface);
+  --card-foreground: var(--surface-foreground);
+  --destructive: var(--danger);
+  --destructive-foreground: var(--danger-foreground);
+}
+
+@theme inline {
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-muted-foreground: var(--muted);
+}
+
+:where(button, a, input, [tabindex]):not([data-rac]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+[data-slot="context-menu-content"],
+[data-slot="alert-dialog-content"] {
+  color: var(--foreground);
+  background: var(--overlay);
+  border-color: var(--field-border);
+}
+
+[data-slot="context-menu-item"]:focus,
+[data-slot="context-menu-item"][data-highlighted] {
+  color: var(--foreground);
+  background: var(--surface-tertiary);
+}
+
+[data-slot="context-menu-item"][data-variant="destructive"] {
+  color: #f2a0a3;
+}
+
+/* Choice groups */
+.segments {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 3px;
+}
+
+.segments .toggle-button {
+  min-height: 30px;
+  height: auto;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  --toggle-button-fg: var(--muted);
+  --toggle-button-bg-hover: var(--surface-secondary);
+  --toggle-button-bg-selected: color-mix(in srgb, var(--accent) 27%, var(--background));
+  --toggle-button-bg-selected-hover: color-mix(in srgb, var(--accent) 32%, var(--background));
+  --toggle-button-bg-selected-pressed: var(--toggle-button-bg-selected-hover);
+  --toggle-button-fg-selected: var(--foreground);
+}
+
+.segments .toggle-button[data-selected="true"] {
+  font-weight: 600;
+}
+
+.segments .toggle-button--icon-only {
+  width: 32px;
+  padding-inline: 0;
+}

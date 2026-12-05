@@ -1,491 +1,402 @@
-import { useEffect, useState } from "react";
+import { Button, Card, Description, Input, InputGroup, Label, Spinner, Switch } from "@heroui/react";
+import { ChoiceSelect, Segments } from "@/components/selection";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Button, Input, Select, SelectItem, Switch, Tab, Tabs } from "@heroui/react";
-import { FolderOpen, RotateCcw } from "lucide-react";
+import { AppWindow, ExternalLink, FolderOpen, RotateCcw, Settings, Terminal } from "@/components/icons";
+import { transitionPane } from "@/lib/pane-transition";
+import { terminalFontStack } from "@/lib/terminal-font";
 import { applyUiZoom, getSetting, setSetting } from "./settings";
 
-type Section =
-  | "appearance"
-  | "safety"
-  | "logs"
-  | "terminal"
-  | "git"
-  | "servers"
-  | "recipes"
-  | "storage"
-  | "about";
+const SECTIONS = [
+  ["general", "General", Settings],
+  ["terminal", "Terminal", Terminal],
+  ["projects", "Projects", FolderOpen],
+  ["about", "Data & About", AppWindow],
+] as const;
 
-const SECTIONS: [Section, string][] = [
-  ["appearance", "Appearance"],
-  ["safety", "Safety"],
-  ["logs", "Logs"],
-  ["terminal", "Terminal"],
-  ["git", "Git"],
-  ["servers", "Servers"],
-  ["recipes", "Recipes"],
-  ["storage", "Storage"],
-  ["about", "About"],
-];
+type Section = (typeof SECTIONS)[number][0];
 
 const SHELL_PRESETS: [string, string][] = [
-  ["PowerShell", "powershell.exe"],
-  ["PowerShell 7", "pwsh.exe"],
-  ["Command Prompt", "cmd.exe"],
-  ["Git Bash", "bash.exe"],
+  ["powershell.exe", "PowerShell"],
+  ["pwsh.exe", "PowerShell 7"],
+  ["cmd.exe", "Command Prompt"],
+  ["bash.exe", "Git Bash"],
 ];
 
 const TERM_FONT_SIZES = [12, 13, 14, 16];
 
 const FONT_PRESETS: [string, string][] = [
-  ["Cascadia Code", '"Cascadia Code", "Cascadia Mono", Consolas, monospace'],
-  ["Cascadia Mono", '"Cascadia Mono", Consolas, monospace'],
-  ["JetBrains Mono", '"JetBrains Mono", Consolas, monospace'],
-  ["Fira Code", '"Fira Code", Consolas, monospace'],
-  ["Consolas", "Consolas, monospace"],
-  ["Courier New", '"Courier New", monospace'],
+  ['"Cascadia Code", "Cascadia Mono", Consolas, monospace', "Cascadia Code"],
+  ['"Cascadia Mono", Consolas, monospace', "Cascadia Mono"],
+  ['"JetBrains Mono", Consolas, monospace', "JetBrains Mono"],
+  ['"Fira Code", Consolas, monospace', "Fira Code"],
+  ["Consolas, monospace", "Consolas"],
+  ['"Courier New", monospace', "Courier New"],
 ];
 
 const FILE_SERVER_OPTIONS: ["ask" | "builtin" | "python", string][] = [
-  ["ask", "Ask every time"],
+  ["ask", "Ask each time"],
   ["builtin", "Built-in"],
   ["python", "Python"],
 ];
 
-const ZOOM_LEVELS: [number, string][] = [
-  [0.9, "90%"],
-  [1, "100%"],
-  [1.1, "110%"],
-  [1.25, "125%"],
+const ZOOM_LEVELS: [string, string][] = [
+  ["0.9", "90%"],
+  ["1", "100%"],
+  ["1.1", "110%"],
+  ["1.25", "125%"],
 ];
 
-function SettingToggle({
-  label,
-  description,
-  settingKey,
-}: {
-  label: string;
-  description: string;
-  settingKey: "commandAuditConfirm" | "logAutoScroll";
-}) {
-  const [on, setOn] = useState(getSetting(settingKey));
+function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <Card className="settings-card">
+      {title && <Card.Header><h2 className="settings-card-title">{title}</h2></Card.Header>}
+      <Card.Content>{children}</Card.Content>
+    </Card>
+  );
+}
+
+function SettingRow({ label, description, children }: { label: string; description?: ReactNode; children: ReactNode }) {
   return (
     <div className="settings-row">
       <div className="settings-row-text">
         <div className="settings-label">{label}</div>
-        <div className="settings-desc">{description}</div>
+        {description && <div className="settings-desc">{description}</div>}
       </div>
-      <Switch
-        size="lg"
-        isSelected={on}
-        onValueChange={(v) => {
-          setSetting(settingKey, v);
-          setOn(v);
-        }}
-        classNames={{
-          wrapper: "bg-default-300 group-data-[selected=true]:!bg-default-500",
-          thumb: "bg-white",
-        }}
-        aria-label={label}
-      />
+      <div className="settings-control">{children}</div>
     </div>
   );
 }
 
+function SettingToggle({ label, description, settingKey }: {
+  label: string;
+  description: string;
+  settingKey: "commandAuditConfirm" | "logAutoScroll";
+}) {
+  const [on, setOn] = useState(() => getSetting(settingKey));
+  return (
+    <Switch
+      className="settings-toggle"
+      isSelected={on}
+      onChange={(value) => {
+        setSetting(settingKey, value);
+        setOn(value);
+      }}
+    >
+      <Switch.Content>
+        <Label className="settings-label">{label}</Label>
+        <Switch.Control><Switch.Thumb /></Switch.Control>
+      </Switch.Content>
+      <Description className="settings-desc">{description}</Description>
+    </Switch>
+  );
+}
+
 export default function SettingsPage() {
-  const [section, setSection] = useState<Section>("appearance");
+  const [section, setSection] = useState<Section>("general");
+  const content = useRef<HTMLElement>(null);
   const [paths, setPaths] = useState<{ appData: string; recipes: string } | null>(null);
   const [version, setVersion] = useState("");
-  const [recipeMsg, setRecipeMsg] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(getSetting("uiZoom"));
-  const [fileServer, setFileServer] = useState(getSetting("fileServerDefault"));
-  const [termShell, setTermShell] = useState(getSetting("terminalShell"));
-  const [termSize, setTermSize] = useState(getSetting("terminalFontSize"));
-  const [termFont, setTermFont] = useState(getSetting("terminalFontFamily"));
-  const [gitDir, setGitDir] = useState(getSetting("gitImportDir"));
+  const [recipeMsg, setRecipeMsg] = useState("");
+  const [reloadingRecipes, setReloadingRecipes] = useState(false);
+  const [zoom, setZoom] = useState(() => getSetting("uiZoom"));
+  const [fileServer, setFileServer] = useState(() => getSetting("fileServerDefault"));
+  const [termShell, setTermShell] = useState(() => getSetting("terminalShell"));
+  const [termSize, setTermSize] = useState(() => getSetting("terminalFontSize"));
+  const [sizeDraft, setSizeDraft] = useState(() => String(getSetting("terminalFontSize")));
+  const [termFont, setTermFont] = useState(() => getSetting("terminalFontFamily"));
+  const [gitDir, setGitDir] = useState(() => getSetting("gitImportDir"));
   const [defaultGitDir, setDefaultGitDir] = useState("");
-  const [sizeCustom, setSizeCustom] = useState(!TERM_FONT_SIZES.includes(getSetting("terminalFontSize")));
-  const [fontCustom, setFontCustom] = useState(
-    !FONT_PRESETS.some(([, v]) => v === getSetting("terminalFontFamily")),
-  );
-
-  const changeTermSize = (n: number) => {
-    const clamped = Math.min(32, Math.max(8, Math.round(n) || 13));
-    setSetting("terminalFontSize", clamped);
-    setTermSize(clamped);
-  };
-  const changeTermFont = (v: string) => {
-    setSetting("terminalFontFamily", v);
-    setTermFont(v);
-  };
+  const [shellCustom, setShellCustom] = useState(() => !SHELL_PRESETS.some(([value]) => value === getSetting("terminalShell")));
+  const [sizeCustom, setSizeCustom] = useState(() => !TERM_FONT_SIZES.includes(getSetting("terminalFontSize")));
+  const [fontCustom, setFontCustom] = useState(() => !FONT_PRESETS.some(([value]) => value === getSetting("terminalFontFamily")));
 
   useEffect(() => {
-    invoke<{ appData: string; recipes: string }>("get_app_paths").then(setPaths);
+    invoke<{ appData: string; recipes: string }>("get_app_paths").then(setPaths).catch(() => {});
     invoke<string>("get_default_clone_dir").then(setDefaultGitDir).catch(() => {});
-    getVersion().then(setVersion);
+    getVersion().then(setVersion).catch(() => {});
   }, []);
 
-  const changeZoom = (z: number) => {
-    setSetting("uiZoom", z);
-    setZoom(z);
+  const changeTermShell = (value: string) => {
+    setSetting("terminalShell", value);
+    setTermShell(value);
+  };
+
+  const changeTermSize = (size: number) => {
+    const next = Math.min(32, Math.max(8, Math.round(size)));
+    setSetting("terminalFontSize", next);
+    setTermSize(next);
+    setSizeDraft(String(next));
+  };
+
+  const commitSize = () => {
+    const next = Number(sizeDraft);
+    if (sizeDraft.trim() && Number.isFinite(next)) changeTermSize(next);
+    else setSizeDraft(String(termSize));
+  };
+
+  const changeTermFont = (value: string) => {
+    setSetting("terminalFontFamily", value);
+    setTermFont(value);
+  };
+
+  const changeGitDir = (value: string) => {
+    setSetting("gitImportDir", value.trim());
+    setGitDir(value);
+  };
+
+  const changeZoom = (value: string) => {
+    const next = Number(value);
+    setSetting("uiZoom", next);
+    setZoom(next);
     applyUiZoom();
   };
 
   const reloadRecipes = async () => {
-    const count = await invoke<number>("reload_recipes");
-    setRecipeMsg(`${count} recipe${count === 1 ? "" : "s"} loaded.`);
+    setReloadingRecipes(true);
+    setRecipeMsg("");
+    try {
+      const count = await invoke<number>("reload_recipes");
+      setRecipeMsg(count === 1 ? "1 recipe loaded." : count + " recipes loaded.");
+    } catch {
+      setRecipeMsg("Could not reload recipes.");
+    } finally {
+      setReloadingRecipes(false);
+    }
   };
 
   return (
     <div className="settings">
-      <nav className="settings-nav">
-        {SECTIONS.map(([key, label]) => (
-          <button
-            key={key}
-            className={`settings-nav-item ${section === key ? "settings-nav-active" : ""}`}
-            onClick={() => setSection(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
+      <aside className="settings-sidebar">
+        <nav className="settings-nav" aria-label="Settings">
+          <div className="settings-nav-title">Settings</div>
+          {SECTIONS.map(([key, label, Icon]) => (
+            <Button
+              variant="ghost"
+              size="sm"
+              key={key}
+              className="settings-nav-item"
+              aria-current={section === key ? "page" : undefined}
+              onPress={() => transitionPane("settings", () => {
+                setSection(key);
+                content.current?.scrollTo({ top: 0 });
+              }, { changed: section !== key })}
+            >
+              <Icon size={15} />
+              {label}
+            </Button>
+          ))}
+        </nav>
+      </aside>
 
-      <div className="settings-content">
-        {section === "appearance" && (
-          <>
-            <h2>Appearance</h2>
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <div className="settings-label">Text size</div>
-                <div className="settings-desc">Scales the entire interface.</div>
-              </div>
-              <Tabs
-                size="md"
-                aria-label="Text size"
-                selectedKey={String(zoom)}
-                onSelectionChange={(k) => changeZoom(Number(k))}
-              >
-                {ZOOM_LEVELS.map(([z, label]) => (
-                  <Tab key={String(z)} title={label} />
-                ))}
-              </Tabs>
-            </div>
-          </>
-        )}
+      <main className="settings-content" aria-labelledby="settings-section" ref={content}>
+        <div className="settings-panel">
+          <h1 id="settings-section" className="settings-page-title">
+            {SECTIONS.find(([key]) => key === section)?.[1]}
+          </h1>
 
-        {section === "safety" && (
-          <>
-            <h2>Safety</h2>
-            <SettingToggle
-              settingKey="commandAuditConfirm"
-              label="Confirm flagged commands"
-              description="Ask before running commands that look dangerous (remote script piping, recursive deletes, tokens in arguments)."
-            />
-          </>
-        )}
-
-        {section === "logs" && (
-          <>
-            <h2>Logs</h2>
-            <SettingToggle
-              settingKey="logAutoScroll"
-              label="Auto-scroll logs"
-              description="Keep the log view pinned to the newest line while a project is running."
-            />
-          </>
-        )}
-
-        {section === "terminal" && (
-          <>
-            <h2>Terminal</h2>
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <div className="settings-label">Shell</div>
-                <div className="settings-desc">
-                  Program launched in the Terminal tab (in the project folder). Applies the next
-                  time a terminal opens.
-                </div>
-                <div className="settings-btns" style={{ marginTop: 10, flexWrap: "wrap" }}>
-                  {SHELL_PRESETS.map(([label, cmd]) => (
-                    <Button
-                      key={cmd}
-                      size="sm"
-                      variant={termShell === cmd ? "solid" : "flat"}
-                      onPress={() => {
-                        setSetting("terminalShell", cmd);
-                        setTermShell(cmd);
-                      }}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-              <Input
-                size="md"
-                variant="bordered"
-                className="settings-input"
-                value={termShell}
-                onValueChange={(v) => {
-                  setTermShell(v);
-                  setSetting("terminalShell", v);
-                }}
-                placeholder="powershell.exe"
+          {section === "general" && (
+            <SettingsGroup>
+              <SettingRow label="Text size" description="Scales the FoldDeck interface.">
+                <Segments label="Text size" value={String(zoom)} options={ZOOM_LEVELS} onChange={changeZoom} />
+              </SettingRow>
+              <SettingToggle
+                settingKey="logAutoScroll"
+                label="Auto-scroll logs"
+                description="Keep the latest line visible while a project runs."
               />
-            </div>
+              <SettingToggle
+                settingKey="commandAuditConfirm"
+                label="Confirm flagged commands"
+                description="Ask before running a command flagged by the audit."
+              />
+            </SettingsGroup>
+          )}
 
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <div className="settings-label">Font size</div>
-                <div className="settings-desc">Text size inside the terminal.</div>
-              </div>
-              <div className="settings-control-col">
-                <Tabs
-                  size="md"
-                  aria-label="Terminal font size"
-                  selectedKey={sizeCustom ? "custom" : String(termSize)}
-                  onSelectionChange={(k) => {
-                    if (k === "custom") {
-                      setSizeCustom(true);
-                    } else {
-                      setSizeCustom(false);
-                      changeTermSize(Number(k));
-                    }
+          {section === "terminal" && (
+            <SettingsGroup>
+              <SettingRow label="Shell" description="Applies the next time a terminal opens.">
+                <ChoiceSelect
+                  label="Terminal shell"
+                  className="settings-input"
+                  value={shellCustom ? "__custom__" : termShell}
+                  options={[...SHELL_PRESETS, ["__custom__", "Custom…"]]}
+                  onChange={(value) => {
+                    setShellCustom(value === "__custom__");
+                    if (value !== "__custom__") changeTermShell(value);
                   }}
-                >
-                  {[...TERM_FONT_SIZES.map((n) => <Tab key={String(n)} title={`${n}px`} />), <Tab key="custom" title="Custom" />]}
-                </Tabs>
-                {sizeCustom && (
+                />
+                {shellCustom && (
                   <Input
-                    size="sm"
-                    type="number"
-                    variant="bordered"
-                    className="settings-input-sm"
-                    value={String(termSize)}
-                    min={8}
-                    max={32}
-                    endContent={<span className="dim">px</span>}
-                    onValueChange={(v) => changeTermSize(Number(v))}
-                    aria-label="Custom font size"
+                    className="settings-input"
+                    aria-label="Custom terminal shell"
+                    value={termShell}
+                    onChange={(event) => changeTermShell(event.currentTarget.value)}
+                    placeholder="powershell.exe"
                   />
                 )}
-              </div>
-            </div>
+              </SettingRow>
 
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <div className="settings-label">Font family</div>
-                <div className="settings-desc">Pick a monospace font, or choose Custom to type your own stack.</div>
-              </div>
-              <div className="settings-control-col">
-                <Select
-                  size="md"
-                  aria-label="Terminal font"
-                  className="settings-input"
-                  selectedKeys={[fontCustom ? "__custom__" : termFont]}
-                  onSelectionChange={(keys) => {
-                    const key = Array.from(keys)[0] as string | undefined;
-                    if (!key) return;
-                    if (key === "__custom__") {
-                      setFontCustom(true);
-                    } else {
-                      setFontCustom(false);
-                      changeTermFont(key);
-                    }
+              <SettingRow label="Font size">
+                <Segments
+                  label="Terminal font size"
+                  value={sizeCustom ? "custom" : String(termSize)}
+                  options={[...TERM_FONT_SIZES.map((value) => [String(value), value + "px"] as const), ["custom", "Custom"]]}
+                  onChange={(value) => {
+                    setSizeCustom(value === "custom");
+                    if (value !== "custom") changeTermSize(Number(value));
                   }}
-                >
-                  {[
-                    ...FONT_PRESETS.map(([label, value]) => (
-                      <SelectItem key={value} textValue={label}>
-                        <span style={{ fontFamily: value }}>{label}</span>
-                      </SelectItem>
-                    )),
-                    <SelectItem key="__custom__" textValue="Custom">
-                      Custom…
-                    </SelectItem>,
+                />
+                {sizeCustom && (
+                  <InputGroup className="settings-size-field">
+                    <InputGroup.Input type="number"
+                      value={sizeDraft}
+                      min={8}
+                      max={32}
+                      aria-label="Custom font size"
+                      onChange={(event) => setSizeDraft(event.currentTarget.value)}
+                      onBlur={commitSize}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.currentTarget.blur();
+                      }}
+                    />
+                    <InputGroup.Suffix aria-hidden="true">px</InputGroup.Suffix>
+                  </InputGroup>
+                )}
+              </SettingRow>
+
+              <SettingRow label="Font family">
+                <ChoiceSelect
+                  label="Terminal font"
+                  className="settings-input"
+                  value={fontCustom ? "__custom__" : termFont}
+                  options={[
+                    ...FONT_PRESETS.map(([value, label]) => [value, label, <span style={{ fontFamily: terminalFontStack(value) }}>{label}</span>] as const),
+                    ["__custom__", "Custom…"],
                   ]}
-                </Select>
+                  onChange={(value) => {
+                    setFontCustom(value === "__custom__");
+                    if (value !== "__custom__") changeTermFont(value);
+                  }}
+                />
                 {fontCustom && (
                   <Input
-                    size="sm"
-                    variant="bordered"
                     className="settings-input"
                     value={termFont}
-                    onValueChange={changeTermFont}
+                    onChange={(event) => changeTermFont(event.currentTarget.value)}
                     placeholder='"JetBrains Mono", Consolas, monospace'
                     aria-label="Custom font family"
                   />
                 )}
-              </div>
-            </div>
-          </>
-        )}
+              </SettingRow>
+            </SettingsGroup>
+          )}
 
-        {section === "git" && (
-          <>
-            <h2>Git</h2>
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <div className="settings-label">Clone directory</div>
-                <div className="settings-desc">
-                  Where "Import from Git" clones repositories. Leave empty for the default.
-                </div>
-                <div className="settings-path">Default: {defaultGitDir || "Documents/GitHub"}</div>
-              </div>
-              <div className="settings-control-col">
-                <Input
-                  size="md"
-                  variant="bordered"
-                  className="settings-input"
-                  value={gitDir}
-                  placeholder={defaultGitDir || "Documents/GitHub"}
-                  onValueChange={(v) => {
-                    setGitDir(v);
-                    setSetting("gitImportDir", v.trim());
-                  }}
-                  aria-label="Clone directory"
-                />
-                <div className="settings-btns">
-                  <Button
-                    size="md"
-                    variant="flat"
-                    startContent={<FolderOpen size={14} />}
-                    onPress={async () => {
-                      const picked = await open({ directory: true, multiple: false });
-                      if (typeof picked === "string") {
-                        setGitDir(picked);
-                        setSetting("gitImportDir", picked);
-                      }
+          {section === "projects" && (
+            <>
+              <SettingsGroup title="Git imports">
+                <SettingRow label="Clone directory" description="Leave blank to use the default clone directory.">
+                  <Input
+                    className="settings-input"
+                    value={gitDir}
+                    placeholder={defaultGitDir || "Documents/GitHub"}
+                    onChange={(event) => changeGitDir(event.currentTarget.value)}
+                    aria-label="Clone directory"
+                  />
+                  <div className="settings-btns">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onPress={async () => {
+                        const picked = await open({ directory: true, multiple: false });
+                        if (typeof picked === "string") changeGitDir(picked);
+                      }}
+                    >
+                      <FolderOpen size={14} /> Browse
+                    </Button>
+                    <Button size="sm" variant="ghost" isDisabled={!gitDir} onPress={() => changeGitDir("")}>
+                      Reset
+                    </Button>
+                  </div>
+                </SettingRow>
+              </SettingsGroup>
+
+              <SettingsGroup title="File servers">
+                <SettingRow
+                  label="Default for unrecognized folders"
+                  description={<>Built-in shows a file browser. Python runs <code>python -m http.server</code>. Existing projects keep their saved choice.</>}
+                >
+                  <Segments
+                    label="File server default"
+                    value={fileServer}
+                    options={FILE_SERVER_OPTIONS}
+                    onChange={(value) => {
+                      setSetting("fileServerDefault", value);
+                      setFileServer(value);
                     }}
-                  >
-                    Browse
+                  />
+                </SettingRow>
+              </SettingsGroup>
+
+              <SettingsGroup title="Detection recipes">
+                <SettingRow
+                  label="Recipes folder"
+                  description={
+                    <>
+                      Add <code>*.yaml</code> files to recognize more project types.
+                      {paths && <code className="settings-path">{paths.recipes}</code>}
+                    </>
+                  }
+                >
+                  <div className="settings-btns">
+                    <Button size="sm" variant="secondary" isDisabled={!paths} onPress={() => paths && invoke("open_folder", { path: paths.recipes })}>
+                      <FolderOpen size={14} /> Open folder
+                    </Button>
+                    <Button size="sm" variant="ghost" isPending={reloadingRecipes} onPress={reloadRecipes}>
+                      {reloadingRecipes ? <Spinner size="sm" /> : <RotateCcw size={14} />}
+                      Reload
+                    </Button>
+                  </div>
+                  <span className={recipeMsg ? "settings-status" : "sr-only"} role="status">{recipeMsg}</span>
+                </SettingRow>
+              </SettingsGroup>
+            </>
+          )}
+
+          {section === "about" && (
+            <>
+              <SettingsGroup title="App data">
+                <SettingRow
+                  label="Storage folder"
+                  description={
+                    <>
+                      Contains the project list and local app state.
+                      {paths && <code className="settings-path">{paths.appData}</code>}
+                    </>
+                  }
+                >
+                  <Button size="sm" variant="secondary" isDisabled={!paths} onPress={() => paths && invoke("open_folder", { path: paths.appData })}>
+                    <FolderOpen size={14} /> Open folder
                   </Button>
-                  <Button
-                    size="md"
-                    variant="flat"
-                    isDisabled={!gitDir}
-                    onPress={() => {
-                      setGitDir("");
-                      setSetting("gitImportDir", "");
-                    }}
-                  >
-                    Reset
+                </SettingRow>
+              </SettingsGroup>
+              <SettingsGroup title="About">
+                <SettingRow
+                  label={version ? "FoldDeck v" + version : "FoldDeck"}
+                  description="Run and monitor your projects from one workspace."
+                >
+                  <Button size="sm" variant="secondary" onPress={() => openUrl("https://github.com/Riyoway/FoldDeck")}>
+                    <ExternalLink size={14} /> GitHub
                   </Button>
-                </div>
-              </div>
-            </div>
-          </>
-        )}
-
-        {section === "servers" && (
-          <>
-            <h2>Servers</h2>
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <div className="settings-label">Unrecognized folders</div>
-                <div className="settings-desc">
-                  How to serve folders FoldDeck can't identify (loose images, videos, files).
-                  Built-in serves a file browser; Python runs <code>python -m http.server</code>.
-                  Projects that already chose a server keep their choice.
-                </div>
-              </div>
-              <Tabs
-                size="md"
-                aria-label="File server default"
-                selectedKey={fileServer}
-                onSelectionChange={(k) => {
-                  const v = k as "ask" | "builtin" | "python";
-                  setSetting("fileServerDefault", v);
-                  setFileServer(v);
-                }}
-              >
-                {FILE_SERVER_OPTIONS.map(([value, label]) => (
-                  <Tab key={value} title={label} />
-                ))}
-              </Tabs>
-            </div>
-          </>
-        )}
-
-        {section === "recipes" && (
-          <>
-            <h2>Recipes</h2>
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <div className="settings-label">Custom detection recipes</div>
-                <div className="settings-desc">
-                  Drop <code>*.yaml</code> files into the recipes folder to teach FoldDeck new
-                  project types. See the README for the format.
-                </div>
-                {paths && <div className="settings-path">{paths.recipes}</div>}
-                {recipeMsg && <div className="settings-desc ok-text">{recipeMsg}</div>}
-              </div>
-              <div className="settings-btns">
-                <Button
-                  size="md"
-                  variant="flat"
-                  startContent={<FolderOpen size={14} />}
-                  onPress={() => paths && invoke("open_folder", { path: paths.recipes })}
-                >
-                  Open folder
-                </Button>
-                <Button
-                  size="md"
-                  variant="flat"
-                  startContent={<RotateCcw size={14} />}
-                  onPress={reloadRecipes}
-                >
-                  Reload
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
-
-        {section === "storage" && (
-          <>
-            <h2>Storage</h2>
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <div className="settings-label">App data</div>
-                <div className="settings-desc">Project list and app state live here.</div>
-                {paths && <div className="settings-path">{paths.appData}</div>}
-              </div>
-              <div className="settings-btns">
-                <Button
-                  size="md"
-                  variant="flat"
-                  startContent={<FolderOpen size={14} />}
-                  onPress={() => paths && invoke("open_folder", { path: paths.appData })}
-                >
-                  Open folder
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
-
-        {section === "about" && (
-          <>
-            <h2>About</h2>
-            <div className="settings-row">
-              <div className="settings-row-text">
-                <div className="settings-label">FoldDeck {version && `v${version}`}</div>
-                <div className="settings-desc">
-                  Local-first dashboard for running and auditing your projects.
-                </div>
-              </div>
-              <div className="settings-btns">
-                <Button size="md" variant="flat" onPress={() => openUrl("https://github.com/Riyoway/FoldDeck")}>
-                  GitHub
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+                </SettingRow>
+              </SettingsGroup>
+            </>
+          )}
+        </div>
+      </main>
     </div>
   );
 }

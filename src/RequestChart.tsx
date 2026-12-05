@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Activity } from "lucide-react";
+import { Activity } from "@/components/icons";
 
 interface Bucket {
   minute: number;

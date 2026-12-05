@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import Hint from "@/components/hint";
+import { Button, Card, Input, Link, Spinner } from "@heroui/react";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { ChoiceSelect, Segments } from "@/components/selection";
+import ProjectSearch from "@/components/project-search";
+import ContextMenu, { type MenuItem } from "./ContextMenu";
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Button, Card, CardBody, Chip, Input, Select, SelectItem, Tooltip } from "@heroui/react";
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -13,11 +19,11 @@ import {
   Pencil,
   Pin,
   Play,
+  Plus,
   Rows3,
-  Search,
   Square,
   X,
-} from "lucide-react";
+} from "@/components/icons";
 import ProjectIcon from "./ProjectIcon";
 import { formatUptime, type ProjectInfo, type ProjectStatus } from "./App";
 import { getSetting, setSetting } from "./settings";
@@ -37,10 +43,11 @@ interface Props {
   loaded: boolean;
   onSelect: (id: string) => void;
   onStart: (project: ProjectInfo) => void;
+  onAddFolder: () => void;
   onStop: (id: string) => void;
   onChanged: () => void;
-  onProjectContextMenu: (e: React.MouseEvent, project: ProjectInfo) => void;
-  onBackgroundContextMenu: (e: React.MouseEvent) => void;
+  projectMenuItems: (project: ProjectInfo) => MenuItem[];
+  backgroundMenuItems: MenuItem[];
 }
 
 export default function Dashboard({
@@ -49,14 +56,17 @@ export default function Dashboard({
   loaded,
   onSelect,
   onStart,
+  onAddFolder,
   onStop,
   onChanged,
-  onProjectContextMenu,
-  onBackgroundContextMenu,
+  projectMenuItems,
+  backgroundMenuItems,
 }: Props) {
   const [ports, setPorts] = useState<PortInfo[]>([]);
   const [editingPort, setEditingPort] = useState<string | null>(null);
   const [portDraft, setPortDraft] = useState("");
+  const [portSaveState, setPortSaveState] = useState<"idle" | "saving" | "error">("idle");
+  const returnPortFocus = useRef<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "pinned" | "running" | "stopped" | "warnings">(
     "all",
@@ -74,12 +84,27 @@ export default function Dashboard({
   const running = projects.filter((p) => statuses[p.id]?.running);
   const warnings = projects.reduce((n, p) => n + p.warnings.length, 0);
 
-  const savePort = async (projectId: string) => {
-    const trimmed = portDraft.trim();
-    const port = trimmed === "" ? null : Number(trimmed);
-    if (port !== null && (!Number.isInteger(port) || port < 1 || port > 65535)) return;
-    await invoke("set_project_port", { id: projectId, port });
+  const port = portDraft.trim() === "" ? null : Number(portDraft);
+  const invalidPort = port !== null && (!Number.isInteger(port) || port < 1 || port > 65535);
+  const savingPort = portSaveState === "saving";
+  const portEditMessage = invalidPort ? "Enter 1–65535." : portSaveState === "error" ? "Could not save." : "";
+
+  const finishPortEdit = (projectId: string) => {
+    returnPortFocus.current = projectId;
     setEditingPort(null);
+  };
+
+  const savePort = async (projectId: string) => {
+    if (invalidPort || savingPort) return;
+    setPortSaveState("saving");
+    try {
+      await invoke("set_project_port", { id: projectId, port });
+    } catch {
+      setPortSaveState("error");
+      return;
+    }
+    setPortSaveState("idle");
+    finishPortEdit(projectId);
     onChanged();
     refreshPorts();
   };
@@ -129,111 +154,78 @@ export default function Dashboard({
 
   if (!loaded) {
     return (
-      <div className="dashboard dashboard-loading" onContextMenu={onBackgroundContextMenu}>
+      <ContextMenu items={backgroundMenuItems}>
+      <div className="dashboard dashboard-loading" tabIndex={0}>
         <div className="loading-center">
-          <span className="spinner" />
+          <Spinner />
           <span className="loading-text">Loading projects…</span>
         </div>
       </div>
+      </ContextMenu>
     );
   }
 
   return (
-    <div className="dashboard" onContextMenu={onBackgroundContextMenu}>
+    <ContextMenu items={backgroundMenuItems}>
+    <div className="dashboard" tabIndex={0}>
       <div className="dash-inner">
         <div className="stats">
           {stats.map(([label, value, cls]) => (
-            <Card key={label} shadow="none" radius="md" className="stat">
-              <CardBody className="stat-body">
+            <Card key={label} variant="secondary" className="stat">
+              <Card.Content className="stat-body">
                 <div className={`stat-num ${cls}`}>{value}</div>
                 <div className="stat-label">{label}</div>
-              </CardBody>
+              </Card.Content>
             </Card>
           ))}
         </div>
 
         <div className="dash-projects-head">
-          <button
+          <Hint text={projectsOpen ? "Collapse projects" : "Expand projects"}><Button variant="ghost" size="sm" aria-label={projectsOpen ? "Collapse projects" : "Expand projects"}
             className="dash-h dash-h-inline dash-collapse"
-            onClick={() => setProjectsOpen((v) => !v)}
-            title={projectsOpen ? "Collapse" : "Expand"}
+            onPress={() => setProjectsOpen((v) => !v)}
+            aria-expanded={projectsOpen}
           >
             {projectsOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             Projects <span className="counter">{shown.length}</span>
-          </button>
+          </Button></Hint>
           {projects.length > 6 && (
             <div className="dash-toolbar">
-              <div className="dash-search">
-                <Search size={15} />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search"
-                  spellCheck={false}
-                />
-                {query && (
-                  <button onClick={() => setQuery("")} title="Clear">
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-              <div className="dash-filters">
-                {FILTERS.map(([f, label]) => (
-                  <button
-                    key={f}
-                    className={`dash-filter ${filter === f ? "dash-filter-on" : ""}`}
-                    onClick={() => setFilter(f)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <Select
-                size="sm"
-                aria-label="Sort projects"
-                className="dash-sort"
-                selectedKeys={[sort]}
-                onSelectionChange={(keys) => {
-                  const k = Array.from(keys)[0] as typeof sort | undefined;
-                  if (k) setSort(k);
-                }}
-                startContent={<ArrowUpDown size={14} />}
-                renderValue={() => SORTS.find(([s]) => s === sort)?.[1] ?? "Sort"}
-              >
-                {SORTS.map(([s, label]) => (
-                  <SelectItem key={s}>{label}</SelectItem>
-                ))}
-              </Select>
-              <div className="dash-filters dash-density" role="group" aria-label="Density">
-                {([["comfortable", LayoutGrid, "Cards"], ["compact", Rows3, "List"]] as const).map(
-                  ([d, Icon, label]) => (
-                    <button
-                      key={d}
-                      className={`dash-filter ${density === d ? "dash-filter-on" : ""}`}
-                      title={`${label} view`}
-                      aria-label={`${label} view`}
-                      aria-pressed={density === d}
-                      onClick={() => {
-                        setDensity(d);
-                        setSetting("dashDensity", d);
-                      }}
-                    >
-                      <Icon size={14} />
-                    </button>
-                  ),
-                )}
-              </div>
+              <div className="dash-search-field"><ProjectSearch value={query} onChange={setQuery} /></div>
+              <Segments label="Filter projects" value={filter} options={FILTERS} onChange={setFilter} />
+              <ChoiceSelect label="Sort projects" className="dash-sort" value={sort} options={SORTS} onChange={setSort} leading={<ArrowUpDown size={14} />} />
+              <Segments
+                label="Project density"
+                value={density}
+                options={[
+                  ["comfortable", "Cards view", <LayoutGrid size={14} />],
+                  ["compact", "List view", <Rows3 size={14} />],
+                ]}
+                onChange={(value) => { setDensity(value); setSetting("dashDensity", value); }}
+              />
             </div>
           )}
         </div>
         {!projectsOpen ? null : projects.length === 0 ? (
-          <p className="dim dash-empty">Drop a folder anywhere to add your first project.</p>
+          <Empty className="dash-empty">
+            <EmptyHeader>
+              <EmptyTitle>No projects yet</EmptyTitle>
+              <EmptyDescription>Drop a folder anywhere to add your first project.</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="primary" size="sm" onPress={onAddFolder}>
+                <Plus size={14} />
+                Add folder
+              </Button>
+            </EmptyContent>
+          </Empty>
         ) : shown.length === 0 ? (
-          <div className="dash-empty dash-empty-filtered">
-            <span className="dim">No projects match.</span>
+          <Empty className="dash-empty dash-empty-filtered">
+            <EmptyHeader><EmptyDescription>No projects match.</EmptyDescription></EmptyHeader>
+            <EmptyContent>
             <Button
               size="sm"
-              variant="light"
+              variant="ghost"
               onPress={() => {
                 setQuery("");
                 setFilter("all");
@@ -241,10 +233,11 @@ export default function Dashboard({
             >
               Reset filters
             </Button>
-          </div>
+            </EmptyContent>
+          </Empty>
         ) : (
           <div className={`proj-grid ${density === "compact" ? "proj-grid-compact" : ""}`}>
-            {shown.map((p, i) => {
+            {shown.map((p) => {
               const st = statuses[p.id];
               const isRunning = !!st?.running;
               const url =
@@ -262,25 +255,16 @@ export default function Dashboard({
                     ? "warn"
                     : "stopped";
               return (
-                <div
-                  key={p.id}
+                <ContextMenu items={projectMenuItems(p)} key={p.id}>
+                <Card
                   className={`proj-card proj-card--${cardState}`}
-                  style={{ animationDelay: `${Math.min(i, 12) * 22}ms` }}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Open ${p.name}`}
-                  onClick={() => onSelect(p.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onSelect(p.id);
-                    }
+                  onClick={(event) => {
+                    if (!(event.target instanceof Element) || !event.target.closest("button, a")) onSelect(p.id);
                   }}
-                  onContextMenu={(e) => onProjectContextMenu(e, p)}
                 >
                   <div className="proj-card-head">
                     <ProjectIcon project={p} size={16} />
-                    <span className="proj-card-name">{p.name}</span>
+                    <Button variant="ghost" size="sm" className="proj-card-name" onPress={() => onSelect(p.id)} aria-label={"Open " + p.name}>{p.name}</Button>
                     {p.pinned && <Pin size={12} className="proj-pin" aria-label="Pinned" />}
                     {p.warnings.length > 0 && (
                       <span className="proj-warn" title={`${p.warnings.length} warning(s)`}>
@@ -301,8 +285,8 @@ export default function Dashboard({
                     {isRunning ? (
                       <>
                         {url ? (
-                          <a
-                            href="#"
+                          <Link
+                            href={url}
                             onClick={(e) => {
                               e.preventDefault();
                               e.stopPropagation();
@@ -310,7 +294,7 @@ export default function Dashboard({
                             }}
                           >
                             {url.replace(/^https?:\/\//, "")}
-                          </a>
+                          </Link>
                         ) : (
                           <span className="ok-text">running</span>
                         )}
@@ -333,8 +317,8 @@ export default function Dashboard({
                   {isRunning && st?.networkUrl && (
                     <div className="proj-card-net">
                       <span className="dim url-label">Net</span>
-                      <a
-                        href="#"
+                      <Link
+                        href={st.networkUrl}
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
@@ -342,155 +326,194 @@ export default function Dashboard({
                         }}
                       >
                         {st.networkUrl.replace(/^https?:\/\//, "")}
-                      </a>
+                      </Link>
                     </div>
                   )}
                   <div className="proj-card-actions" onClick={(e) => e.stopPropagation()}>
                     {isRunning ? (
                       <Button
                         size="sm"
-                        color="danger"
-                        variant="flat"
-                        startContent={<Square size={14} />}
+                        variant="danger-soft"
                         onPress={() => onStop(p.id)}
                       >
+                        <Square size={14} />
                         Stop
                       </Button>
                     ) : (
                       <Button
                         size="sm"
-                        color="primary"
-                        variant="flat"
+                        variant="primary"
                         isDisabled={!canStart}
-                        startContent={<Play size={14} />}
                         onPress={() => onStart(p)}
                       >
+                        <Play size={14} />
                         Start
                       </Button>
                     )}
                     {url && (
                       <Button
                         size="sm"
-                        variant="flat"
-                        startContent={<ExternalLink size={14} />}
+                        variant="secondary"
                         onPress={() => openUrl(url)}
                       >
+                        <ExternalLink size={14} />
                         Open
                       </Button>
                     )}
                   </div>
-                </div>
+                </Card>
+                </ContextMenu>
               );
             })}
           </div>
         )}
 
         {ports.length > 0 && (
-          <>
-            <h2 className="dash-h">Ports</h2>
-            <table className="ports-table">
-              <thead>
-                <tr>
-                  <th className="col-port">Port</th>
-                  <th className="col-project">Project</th>
-                  <th className="col-status">Status</th>
-                  <th className="col-actions"></th>
-                </tr>
-              </thead>
-              <tbody>
+          <section aria-labelledby="ports-heading">
+            <h2 id="ports-heading" className="dash-h">Ports</h2>
+            <Table className="ports-table" aria-labelledby="ports-heading">
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col" className="col-port">Port</TableHead>
+                  <TableHead scope="col" className="col-project">Project</TableHead>
+                  <TableHead scope="col" className="col-status">Status</TableHead>
+                  <TableHead scope="col" className="col-actions"><span className="sr-only">Actions</span></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {ports.map((p) => {
                   const editing = editingPort === p.projectId;
                   return (
-                    <tr
+                    <TableRow
                       key={p.projectId}
-                      tabIndex={editing ? undefined : 0}
-                      onClick={() => !editing && onSelect(p.projectId)}
-                      onKeyDown={(e) => {
-                        if (!editing && (e.key === "Enter" || e.key === " ")) {
-                          e.preventDefault();
+                      data-editing={editing || undefined}
+                      onClick={(event) => {
+                        if (!editing && event.target instanceof Element && !event.target.closest("button")) {
                           onSelect(p.projectId);
                         }
                       }}
                     >
-                      <td className="col-port">
+                      <TableCell className="col-port">
                         {editing ? (
-                          <span onClick={(e) => e.stopPropagation()}>
+                          <>
                             <Input
-                              size="md"
-                              variant="bordered"
-                              className="port-input-hero"
+                              aria-label="Port override"
+                              aria-invalid={invalidPort || undefined}
+                              aria-describedby={portEditMessage ? "port-edit-message" : undefined}
+                              inputMode="numeric"
+                              className="port-input"
                               value={portDraft}
                               autoFocus
-                              placeholder="auto"
-                              onValueChange={setPortDraft}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") savePort(p.projectId);
-                                if (e.key === "Escape") setEditingPort(null);
+                              readOnly={savingPort}
+                              placeholder="Auto"
+                              onChange={(event) => {
+                                setPortDraft(event.currentTarget.value);
+                                setPortSaveState("idle");
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") void savePort(p.projectId);
+                                if (event.key === "Escape" && !savingPort) finishPortEdit(p.projectId);
                               }}
                             />
-                          </span>
+                            {portEditMessage && (
+                              <span id="port-edit-message" className="port-edit-message" role="status">
+                                {portEditMessage}
+                              </span>
+                            )}
+                          </>
                         ) : (
                           <>
-                            {p.port}
-                            {p.running ? (
-                              <Chip size="md" variant="flat" className="port-tag">
-                                actual
-                              </Chip>
-                            ) : (
-                              p.overridden && (
-                                <Chip size="md" variant="flat" className="port-tag">
-                                  custom
-                                </Chip>
-                              )
+                            <span className="port-number">{p.port}</span>
+                            {(p.running || p.overridden) && (
+                              <span className="port-note">{p.running ? "Live" : "Custom"}</span>
                             )}
                           </>
                         )}
-                      </td>
-                      <td className="col-project">{p.projectName}</td>
-                      <td className="col-status">
+                      </TableCell>
+                      <TableCell className="col-project">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="port-project-name"
+                          isDisabled={editing}
+                          onPress={() => onSelect(p.projectId)}
+                        >
+                          {p.projectName}
+                        </Button>
+                      </TableCell>
+                      <TableCell className="col-status">
                         {p.running ? (
-                          <span className="ok-text">running</span>
+                          <span className="ok-text">Running</span>
                         ) : p.busy ? (
-                          <span className="warn-text">in use, will auto-pick another</span>
-                        ) : (
-                          <span className="dim">free</span>
-                        )}
-                      </td>
-                      <td className="col-actions" onClick={(e) => e.stopPropagation()}>
-                        {editing ? (
                           <>
-                            <Button isIconOnly size="md" variant="light" aria-label="Save" onPress={() => savePort(p.projectId)}>
-                              <Check size={14} />
-                            </Button>
-                            <Button isIconOnly size="md" variant="light" aria-label="Cancel" onPress={() => setEditingPort(null)}>
-                              <X size={14} />
-                            </Button>
+                            <span className="warn-text">In use</span>
+                            <span className="port-note">Auto-selects on start</span>
                           </>
                         ) : (
-                          <Tooltip content="Override port (sets PORT on start; clear for auto)" size="md">
-                            <Button
-                              isIconOnly
-                              size="md"
-                              variant="light"
-                              aria-label="Edit port"
-                              onPress={() => {
-                                setEditingPort(p.projectId);
-                                setPortDraft(p.overridden ? String(p.port) : "");
-                              }}
-                            >
-                              <Pencil size={14} />
-                            </Button>
-                          </Tooltip>
+                          <span className="dim">Free</span>
                         )}
-                      </td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="col-actions">
+                        <div className="port-actions">
+                          {editing ? (
+                            <>
+                              <Button
+                                isIconOnly
+                                size="sm"
+                                variant="secondary"
+                                aria-label="Save port"
+                                isDisabled={invalidPort}
+                                isPending={savingPort}
+                                onPress={() => void savePort(p.projectId)}
+                              >
+                                {savingPort ? <Spinner size="sm" /> : <Check size={14} />}
+                              </Button>
+                              <Button
+                                isIconOnly
+                                size="sm"
+                                variant="ghost"
+                                aria-label="Cancel port edit"
+                                isDisabled={savingPort}
+                                onPress={() => finishPortEdit(p.projectId)}
+                              >
+                                <X size={14} />
+                              </Button>
+                            </>
+                          ) : (
+                            <Hint text="Set a port or leave blank for automatic selection">
+                              <Button
+                                isIconOnly
+                                size="sm"
+                                variant="ghost"
+                                aria-label={"Edit port for " + p.projectName}
+                                ref={(button) => {
+                                  if (button && returnPortFocus.current === p.projectId) {
+                                    returnPortFocus.current = null;
+                                    button.focus({ preventScroll: true });
+                                  }
+                                }}
+                                isDisabled={savingPort}
+                                onPress={() => {
+                                  setEditingPort(p.projectId);
+                                  setPortDraft(p.overridden ? String(p.port) : "");
+                                  setPortSaveState("idle");
+                                }}
+                              >
+                                <Pencil size={14} />
+                              </Button>
+                            </Hint>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
-          </>
+              </TableBody>
+            </Table>
+          </section>
         )}
       </div>
     </div>
+    </ContextMenu>
   );
 }

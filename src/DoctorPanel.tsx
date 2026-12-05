@@ -1,7 +1,7 @@
+import { Button } from "@heroui/react";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Button } from "@heroui/react";
-import { RotateCcw } from "lucide-react";
+import { AlertTriangle, RotateCcw, X } from "@/components/icons";
 
 interface DoctorReport {
   errors: string[];
@@ -48,7 +48,8 @@ export default function DoctorPanel({ projectId }: { projectId: string }) {
             </>
           )}
         </span>
-        <Button size="md" variant="flat" startContent={<RotateCcw size={14} />} onPress={run}>
+        <Button size="md" variant="secondary" onPress={run}>
+          <RotateCcw size={14} />
           Re-run
         </Button>
       </div>
@@ -56,7 +57,7 @@ export default function DoctorPanel({ projectId }: { projectId: string }) {
         <div className="doctor-section">
           <div className="group-label">errors</div>
           {report.errors.map((e, i) => (
-            <div key={i} className="err-text doctor-line">✕ {e}</div>
+            <div key={i} className="err-text doctor-line"><X size={14} /> {e}</div>
           ))}
         </div>
       )}
@@ -64,7 +65,7 @@ export default function DoctorPanel({ projectId }: { projectId: string }) {
         <div className="doctor-section">
           <div className="group-label">warnings</div>
           {report.warnings.map((w, i) => (
-            <div key={i} className="warn-text doctor-line">⚠ {w}</div>
+            <div key={i} className="warn-text doctor-line"><AlertTriangle size={14} /> {w}</div>
           ))}
         </div>
       )}

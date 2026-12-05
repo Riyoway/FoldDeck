@@ -1,8 +1,10 @@
+import Hint from "@/components/hint";
+import { Alert, Button, Input, Label, Link, Spinner } from "@heroui/react";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Button } from "@heroui/react";
-import { Check, Copy, FolderOpen, Globe, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Check, Copy, FolderOpen, Globe, ShieldAlert, ShieldCheck } from "@/components/icons";
+import { Segments } from "@/components/selection";
 import type { ProjectInfo } from "./App";
 
 interface McInfo {
@@ -39,9 +41,9 @@ function FallbackBlock({ port }: { port: number }) {
       <div className="mc-fallback-title">Use a tunnel instead, no router setup, and it hides your home IP.</div>
       <p className="dim">
         A tunnel like{" "}
-        <a href="#" onClick={(e) => { e.preventDefault(); openUrl("https://playit.gg"); }}>
+        <Link href="https://playit.gg" onClick={(e) => { e.preventDefault(); void openUrl("https://playit.gg"); }}>
           playit.gg
-        </a>{" "}
+        </Link>{" "}
         gives players a public address that works even behind CGNAT: install it, point it at port{" "}
         {port}, and share the address it prints, friends join with unmodified Minecraft.
       </p>
@@ -136,7 +138,8 @@ function ExposeSection({
             public IP becomes visible to players.
           </p>
           <div className="mc-actions">
-            <Button color="primary" startContent={<Globe size={15} />} onPress={open}>
+            <Button variant="primary" onPress={open}>
+              <Globe size={15} />
               Expose to internet
             </Button>
           </div>
@@ -145,7 +148,8 @@ function ExposeSection({
 
       {state === "opening" && (
         <div className="mc-actions">
-          <Button color="primary" isLoading>Opening port {port}…</Button>
+          <Button variant="primary" isPending>
+            <Spinner size="sm" />Opening port {port}…</Button>
         </div>
       )}
 
@@ -154,8 +158,8 @@ function ExposeSection({
           <p className="ok-text mc-icon-line">
             <ShieldCheck size={15} /> Open. Internet players can join.
           </p>
-          <ConnectAddress label="internet players" addr={addr} />
-          <ConnectAddress label="LAN players" addr={`${lanIp ?? "your-lan-ip"}:${port}`} />
+          <ConnectAddress label="Internet" addr={addr} />
+          <ConnectAddress label="LAN" addr={`${lanIp ?? "your-lan-ip"}:${port}`} />
           <p className="dim mc-note">
             Testing this public address from your own network may fail (router hairpin) even when
             outside players connect fine, ask a friend to test.
@@ -167,10 +171,11 @@ function ExposeSection({
             </p>
           )}
           <div className="mc-actions">
-            <Button variant="flat" startContent={<ShieldAlert size={15} />} onPress={firewall}>
+            <Button variant="secondary" onPress={firewall}>
+              <ShieldAlert size={15} />
               Allow in Windows Firewall
             </Button>
-            <Button variant="flat" color="danger" onPress={close}>
+            <Button variant="danger-soft" onPress={close}>
               Stop exposing
             </Button>
           </div>
@@ -189,7 +194,7 @@ function ExposeSection({
           </p>
           <FallbackBlock port={port} />
           <div className="mc-actions">
-            <Button variant="flat" onPress={() => setState("idle")}>Back</Button>
+            <Button variant="secondary" onPress={() => setState("idle")}>Back</Button>
           </div>
         </>
       )}
@@ -205,7 +210,7 @@ function ExposeSection({
           <p className="dim mc-note">Forward this in your router's admin page, or:</p>
           <FallbackBlock port={port} />
           <div className="mc-actions">
-            <Button variant="flat" onPress={open}>Try UPnP again</Button>
+            <Button variant="secondary" onPress={open}>Try UPnP again</Button>
           </div>
         </>
       )}
@@ -214,7 +219,7 @@ function ExposeSection({
         <>
           <p className="warn-text">{err}</p>
           <div className="mc-actions">
-            <Button variant="flat" onPress={open}>Try again</Button>
+            <Button variant="secondary" onPress={open}>Try again</Button>
           </div>
         </>
       )}
@@ -225,15 +230,37 @@ function ExposeSection({
 const MEM_PRESETS = ["1G", "2G", "4G", "6G", "8G"];
 
 function ConnectAddress({ label, addr }: { label: string; addr: string }) {
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+
+  useEffect(() => {
+    if (copyState === "idle") return;
+    const timer = window.setTimeout(() => setCopyState("idle"), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copyState]);
+
+  const copyAddress = async () => {
+    try {
+      await navigator.clipboard.writeText(addr);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+  };
+
+  const feedback = copyState === "copied" ? "Copied" : copyState === "failed" ? "Copy failed" : "";
+
   return (
-    <div className="info-row">
-      <span className="info-key">{label}</span>
-      <span className="info-val mc-addr">
-        <code className="inline-code">{addr}</code>
-        <button className="mc-copy" title="Copy" onClick={() => navigator.clipboard.writeText(addr)}>
-          <Copy size={12} />
-        </button>
-      </span>
+    <div className="mc-connection">
+      <span className="mc-connection-label">{label}</span>
+      <div className="mc-connection-value">
+        <code className="mc-address">{addr}</code>
+        <Hint text={feedback || "Copy address"}>
+          <Button variant="ghost" size="sm" aria-label={`Copy ${label} address`} isIconOnly onPress={copyAddress}>
+            {copyState === "copied" ? <Check size={14} /> : copyState === "failed" ? <ShieldAlert size={14} /> : <Copy size={14} />}
+          </Button>
+        </Hint>
+      </div>
+      <span role="status" className="sr-only">{feedback}</span>
     </div>
   );
 }
@@ -291,103 +318,109 @@ export default function MinecraftPanel({
     }
   };
 
-  if (error) return <div className="info-table">{error}</div>;
-  if (!info) return <div className="info-table dim loading-text">Loading…</div>;
+  if (error) return <Alert status="danger"><Alert.Content><Alert.Description>{error}</Alert.Description></Alert.Content></Alert>;
+  if (!info) return <div className="info-table loading-state" role="status"><Spinner size="sm" /> Loading…</div>;
 
   return (
-    <div className="info-table">
-      <div className="info-row">
-        <span className="info-key">server jar</span>
-        <span className="info-val">{info.jar ?? "none, add a server .jar to this folder"}</span>
-      </div>
-      <div className="info-row">
-        <span className="info-key">port</span>
-        <span className="info-val">{info.port}</span>
-      </div>
-      <ConnectAddress label="connect (this PC)" addr={`localhost:${info.port}`} />
-      {info.lanIp && <ConnectAddress label="connect (LAN)" addr={`${info.lanIp}:${info.port}`} />}
-      <div className="info-row">
-        <span className="info-key">EULA</span>
-        <span className={`info-val ${info.eulaAccepted ? "ok-text" : "warn-text"}`}>
-          {info.eulaAccepted ? "accepted" : info.eulaExists ? "not accepted" : "not generated yet"}
-        </span>
-      </div>
+    <div className="info-table mc-panel">
+      <section className="mc-connections" aria-labelledby="mc-connections-heading">
+        <h2 id="mc-connections-heading" className="mc-props-head">Connections</h2>
+        <ConnectAddress label="This PC" addr={`localhost:${info.port}`} />
+        {info.lanIp && <ConnectAddress label="LAN" addr={`${info.lanIp}:${info.port}`} />}
+      </section>
 
-      {info.jar && (
+      <dl>
         <div className="info-row">
-          <span className="info-key">memory (RAM)</span>
-          <span className="info-val mc-mem">
-            {MEM_PRESETS.map((m) => (
-              <button
-                key={m}
-                className={`dash-filter ${mem === m ? "dash-filter-on" : ""}`}
-                onClick={() => applyMemory(m)}
-              >
-                {m}
-              </button>
-            ))}
-            <input
-              className="mc-mem-input"
-              defaultValue={mem}
-              key={mem}
-              spellCheck={false}
-              title="Custom (e.g. 3G, 512M)"
-              onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== mem && applyMemory(e.target.value.trim())}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-              }}
-            />
-          </span>
+          <dt className="info-key">Server JAR</dt>
+          <dd className="info-val">{info.jar ?? "No server JAR found"}</dd>
+        </div>
+        <div className="info-row">
+          <dt className="info-key">Port</dt>
+          <dd className="info-val"><code>{info.port}</code></dd>
+        </div>
+        {info.jar && (
+          <div className="info-row">
+            <dt className="info-key">Memory (RAM)</dt>
+            <dd className="info-val mc-mem">
+              <Segments label="Memory presets" value={mem} options={MEM_PRESETS.map((preset) => [preset, preset])} onChange={applyMemory} />
+              <Input
+                className="mc-mem-input"
+                aria-label="Custom memory"
+                defaultValue={mem}
+                key={mem}
+                spellCheck={false}
+                title="Custom (e.g. 3G, 512M)"
+                onBlur={(event) => {
+                  const value = event.currentTarget.value.trim();
+                  if (value && value !== mem) void applyMemory(value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur();
+                }}
+              />
+            </dd>
+          </div>
+        )}
+        <div className="info-row">
+          <dt className="info-key">EULA</dt>
+          <dd className="info-val">
+            {info.eulaAccepted ? (
+              <span className="ok-text mc-icon-line">
+                <Check size={14} /> {info.jar && !info.needsFirstRun ? "Accepted · Ready to start" : "Accepted"}
+              </span>
+            ) : (
+              <span className="warn-text">{info.eulaExists ? "Not accepted" : "Not generated yet"}</span>
+            )}
+          </dd>
+        </div>
+      </dl>
+
+      {(!info.jar || info.needsFirstRun || !info.eulaAccepted) && (
+        <div className="mc-setup">
+          {info.jar == null ? (
+            <p className="dim">
+              Drop a server jar (paper.jar, server.jar, …) into the project folder, then reopen this
+              tab.
+            </p>
+          ) : info.needsFirstRun ? (
+            <>
+              <p>
+                First run generates <code className="inline-code">server.properties</code> and{" "}
+                <code className="inline-code">eula.txt</code>. Start the server once, then accept the
+                EULA and start it again.
+              </p>
+              <div className="mc-actions">
+                <Button variant="primary" onPress={onStart}>
+                  Run setup (first start)
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>
+                To run a Minecraft server you must agree to the{" "}
+                <Link href="https://aka.ms/MinecraftEULA" onClick={(e) => { e.preventDefault(); void openUrl("https://aka.ms/MinecraftEULA"); }}>
+                  Minecraft EULA
+                </Link>
+                . Clicking accept writes <code className="inline-code">eula=true</code> on your behalf.
+              </p>
+              <div className="mc-actions">
+                <Button variant="primary" onPress={acceptEula}>
+                  <ShieldCheck size={15} />
+                  Accept EULA
+                </Button>
+                <Button
+                  variant="secondary"
+                  onPress={() => invoke("open_folder", { path: project.path })}
+                >
+                  <FolderOpen size={15} />
+                  Open folder
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       )}
-
-      <div className="mc-setup">
-        {info.jar == null ? (
-          <p className="dim">
-            Drop a server jar (paper.jar, server.jar, …) into the project folder, then reopen this
-            tab.
-          </p>
-        ) : info.needsFirstRun ? (
-          <>
-            <p>
-              First run generates <code className="inline-code">server.properties</code> and{" "}
-              <code className="inline-code">eula.txt</code>. Start the server once, then accept the
-              EULA and start it again.
-            </p>
-            <div className="mc-actions">
-              <Button color="primary" onPress={onStart}>
-                Run setup (first start)
-              </Button>
-            </div>
-          </>
-        ) : !info.eulaAccepted ? (
-          <>
-            <p>
-              To run a Minecraft server you must agree to the{" "}
-              <a href="#" onClick={(e) => { e.preventDefault(); openUrl("https://aka.ms/MinecraftEULA"); }}>
-                Minecraft EULA
-              </a>
-              . Clicking accept writes <code className="inline-code">eula=true</code> on your behalf.
-            </p>
-            <div className="mc-actions">
-              <Button color="primary" startContent={<ShieldCheck size={15} />} onPress={acceptEula}>
-                Accept EULA
-              </Button>
-              <Button
-                variant="flat"
-                startContent={<FolderOpen size={15} />}
-                onPress={() => invoke("open_folder", { path: project.path })}
-              >
-                Open folder
-              </Button>
-            </div>
-          </>
-        ) : (
-          <p className="ok-text mc-icon-line">
-            <Check size={15} /> EULA accepted. Ready to start.
-          </p>
-        )}
-      </div>
 
       {info.jar && info.eulaAccepted && (
         <ExposeSection projectId={project.id} port={info.port} lanIp={info.lanIp} props={props} />
@@ -398,9 +431,9 @@ export default function MinecraftPanel({
           <div className="mc-props-head">server.properties</div>
           <div className="mc-props">
             {props.map((p) => (
-              <label key={p.key} className="mc-prop">
+              <Label key={p.key} className="mc-prop">
                 <span className="mc-prop-key" title={p.key}>{p.key}</span>
-                <input
+                <Input
                   className="mc-prop-val"
                   defaultValue={p.value}
                   spellCheck={false}
@@ -415,7 +448,7 @@ export default function MinecraftPanel({
                     if (e.key === "Enter") (e.target as HTMLInputElement).blur();
                   }}
                 />
-              </label>
+              </Label>
             ))}
           </div>
           <p className="dim mc-props-note">Restart the server to apply changes.</p>

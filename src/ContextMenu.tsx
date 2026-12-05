@@ -1,83 +1,58 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, type ReactElement } from "react";
+import {
+  ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import type { ReactNode } from "react";
 
-export interface MenuItem {
-  key: string;
-  label?: string;
-  icon?: ReactNode;
-  onClick?: () => void;
-  danger?: boolean;
-  disabled?: boolean;
-  divider?: boolean;
-}
+export type MenuItem =
+  | { key: string; divider: true }
+  | { key: string; label: string; icon?: ReactNode; disabled?: boolean; danger?: boolean; onClick: () => unknown };
 
-export interface MenuState {
-  x: number;
-  y: number;
-  items: MenuItem[];
-}
-
-export default function ContextMenu({
-  menu,
-  onClose,
-}: {
-  menu: MenuState | null;
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ x: 0, y: 0 });
-
-  // Clamp into the viewport before paint.
-  useLayoutEffect(() => {
-    if (!menu || !ref.current) return;
-    const rect = ref.current.getBoundingClientRect();
-    const x = Math.min(menu.x, window.innerWidth - rect.width - 8);
-    const y = Math.min(menu.y, window.innerHeight - rect.height - 8);
-    setPos({ x: Math.max(6, x), y: Math.max(6, y) });
-  }, [menu]);
-
-  useEffect(() => {
-    if (!menu) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("pointerdown", onClose);
-    window.addEventListener("resize", onClose);
-    window.addEventListener("blur", onClose);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onClose);
-      window.removeEventListener("resize", onClose);
-      window.removeEventListener("blur", onClose);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [menu, onClose]);
-
-  if (!menu) return null;
+export default function ProjectContextMenu({ items, children }: { items: MenuItem[]; children: ReactElement }) {
+  const focusTarget = useRef<HTMLElement | null>(null);
 
   return (
-    <div
-      ref={ref}
-      className="ctx-menu"
-      style={{ left: pos.x, top: pos.y }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {menu.items.map((it) =>
-        it.divider ? (
-          <div key={it.key} className="ctx-divider" />
-        ) : (
-          <button
-            key={it.key}
-            className={`ctx-item ${it.danger ? "ctx-danger" : ""}`}
-            disabled={it.disabled}
-            onClick={() => {
-              it.onClick?.();
-              onClose();
-            }}
-          >
-            {it.icon && <span className="ctx-icon">{it.icon}</span>}
-            {it.label}
-          </button>
-        ),
-      )}
-    </div>
+    <ContextMenu>
+      <ContextMenuTrigger
+        asChild
+        onContextMenu={(event) => {
+          const target = event.target instanceof Element ? event.target : event.currentTarget;
+          focusTarget.current = target.closest<HTMLElement>('button, a, [tabindex="0"]') ?? event.currentTarget.querySelector<HTMLElement>('button, a, [tabindex="0"]')
+            ?? event.currentTarget;
+        }}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented) return;
+          if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const target = event.target instanceof HTMLElement ? event.target : event.currentTarget;
+          const { left, bottom } = target.getBoundingClientRect();
+          target.dispatchEvent(new MouseEvent("contextmenu", {
+            bubbles: true, cancelable: true, clientX: left, clientY: bottom, button: 2,
+          }));
+        }}
+      >
+        {children}
+      </ContextMenuTrigger>
+      <ContextMenuContent onCloseAutoFocus={(event) => {
+        if (!focusTarget.current?.isConnected) return;
+        event.preventDefault();
+        focusTarget.current.focus({ preventScroll: true });
+      }}>
+        {items.map((item) => "divider" in item
+          ? <ContextMenuSeparator key={item.key} />
+          : (
+            <ContextMenuItem
+              key={item.key}
+              disabled={item.disabled}
+              variant={item.danger ? "destructive" : "default"}
+              onSelect={item.onClick}
+            >
+              {item.icon}
+              {item.label}
+            </ContextMenuItem>
+          ))}
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }

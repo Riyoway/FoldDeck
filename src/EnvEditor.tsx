@@ -1,7 +1,7 @@
+import { Alert, Button, Chip, Input } from "@heroui/react";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Button, Chip } from "@heroui/react";
-import { Eye, EyeOff, FilePlus2, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, Eye, EyeOff, FilePlus2, Plus, RotateCcw, Save, Trash2 } from "@/components/icons";
 
 interface EnvEntry {
   key: string;
@@ -119,22 +119,24 @@ export default function EnvEditor({ projectId, envFiles, onChanged }: Props) {
     <div className="env-editor">
       <div className="env-tabs">
         {files.map((f) => (
-          <button
+          <Button variant="ghost" size="sm"
             key={f}
             className={`env-tab ${f === activeFile ? "env-tab-active" : ""}`}
-            onClick={() => setActiveFile(f)}
+            aria-pressed={f === activeFile}
+            onPress={() => setActiveFile(f)}
           >
             {f}
-          </button>
+          </Button>
         ))}
         {!hasEnv && hasExample && (
-          <Button size="md" variant="flat" startContent={<FilePlus2 size={14} />} onPress={createFromExample}>
+          <Button size="md" variant="secondary" onPress={createFromExample}>
+            <FilePlus2 size={14} />
             Create .env from example
           </Button>
         )}
       </div>
 
-      {error && <div className="error-bar">{error}</div>}
+      {error && <Alert status="danger" className="error-bar"><Alert.Content><Alert.Description>{error}</Alert.Description></Alert.Content></Alert>}
 
       {(() => {
         const keys = entries.map((e) => e.key.trim());
@@ -144,13 +146,14 @@ export default function EnvEditor({ projectId, envFiles, onChanged }: Props) {
           keys.some((k, i) => !k && entries[i].value) ? "entry with empty key" : null,
           entries.some((e) => e.value.includes("\n")) ? "value contains a newline" : null,
         ].filter(Boolean);
-        return issues.length > 0 ? <div className="env-missing">⚠ {issues.join(" · ")}</div> : null;
+        return issues.length > 0 ? <div className="env-missing"><AlertTriangle size={14} /> {issues.join(" · ")}</div> : null;
       })()}
 
       {missingKeys.length > 0 && (
         <div className="env-missing">
-          ⚠ Missing keys from example: {missingKeys.join(", ")}
-          <Button size="md" variant="flat" startContent={<Plus size={14} />} onPress={addMissingKeys}>
+          <AlertTriangle size={14} /> Missing keys from example: {missingKeys.join(", ")}
+          <Button size="md" variant="secondary" onPress={addMissingKeys}>
+            <Plus size={14} />
             Add them
           </Button>
         </div>
@@ -159,15 +162,17 @@ export default function EnvEditor({ projectId, envFiles, onChanged }: Props) {
       <div className="env-rows">
         {entries.map((e, i) => (
           <div className="env-row" key={i}>
-            <input
+            <Input
               className="env-key"
+              aria-label={"Variable name " + (i + 1)}
               value={e.key}
               onChange={(ev) => update(i, { key: ev.target.value })}
               placeholder="KEY"
               spellCheck={false}
             />
-            <input
+            <Input
               className="env-value"
+              aria-label={e.key ? e.key + " value" : "Variable value " + (i + 1)}
               type={e.isSecret && !visible.has(i) ? "password" : "text"}
               value={e.value}
               onChange={(ev) => update(i, { value: ev.target.value })}
@@ -176,13 +181,13 @@ export default function EnvEditor({ projectId, envFiles, onChanged }: Props) {
             />
             {e.isSecret && (
               <>
-                <Chip size="md" variant="flat" className="chip-warn">
+                <Chip size="md" variant="secondary" className="chip-warn"><Chip.Label>
                   secret
-                </Chip>
+                </Chip.Label></Chip>
                 <Button
                   isIconOnly
                   size="md"
-                  variant="light"
+                  variant="ghost"
                   aria-label={visible.has(i) ? "Hide value" : "Show value"}
                   onPress={() =>
                     setVisible((prev) => {
@@ -199,7 +204,7 @@ export default function EnvEditor({ projectId, envFiles, onChanged }: Props) {
             <Button
               isIconOnly
               size="md"
-              variant="light"
+              variant="ghost"
               aria-label="Remove variable"
               onPress={() => {
                 setEntries((prev) => prev.filter((_, j) => j !== i));
@@ -216,22 +221,24 @@ export default function EnvEditor({ projectId, envFiles, onChanged }: Props) {
       <div className="env-foot">
         <Button
           size="md"
-          variant="flat"
-          startContent={<Plus size={14} />}
+          variant="secondary"
           onPress={() => {
             setEntries((prev) => [...prev, { key: "", value: "", isSecret: false }]);
             setDirty(true);
           }}
         >
+          <Plus size={14} />
           Add variable
         </Button>
         <span className="dim" style={{ marginLeft: "auto" }}>
           {saved ? "saved" : dirty ? "unsaved changes" : ""}
         </span>
-        <Button size="md" variant="flat" startContent={<RotateCcw size={14} />} onPress={() => load(activeFile)}>
+        <Button size="md" variant="secondary" onPress={() => load(activeFile)}>
+          <RotateCcw size={14} />
           Reload
         </Button>
-        <Button size="md" color="primary" variant="flat" isDisabled={!dirty} startContent={<Save size={14} />} onPress={save}>
+        <Button size="md" variant="primary" isDisabled={!dirty} onPress={save}>
+          <Save size={14} />
           Save
         </Button>
       </div>

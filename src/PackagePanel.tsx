@@ -1,8 +1,10 @@
+import { Button, Spinner, Tooltip } from "@heroui/react";
+import { Table, TableBody, TableRow, TableCell } from "@/components/ui/table";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Button, Tooltip } from "@heroui/react";
-import { Download, Pin, Play, RefreshCcw, ShieldAlert } from "lucide-react";
+import { Download, Pin, Play, RefreshCcw, ShieldAlert } from "@/components/icons";
 import type { ProjectInfo } from "./App";
+import type { ConfirmAction } from "@/components/confirm-action";
 import { confirmCommandAudit } from "./audit";
 
 interface Props {
@@ -10,6 +12,7 @@ interface Props {
   onChanged: () => void;
   onRan: () => void;
   onError: (msg: string) => void;
+  confirmAction: ConfirmAction;
 }
 
 interface AuditResult {
@@ -26,7 +29,7 @@ function runCommand(pm: string, script: string): string {
   return `${pm} ${script}`;
 }
 
-export default function PackagePanel({ project, onChanged, onRan, onError }: Props) {
+export default function PackagePanel({ project, onChanged, onRan, onError, confirmAction }: Props) {
   const pm = project.packageManager ?? "npm";
   const scripts = Object.entries(project.scripts);
   const isNode = ["npm", "pnpm", "yarn", "bun"].includes(pm);
@@ -42,8 +45,12 @@ export default function PackagePanel({ project, onChanged, onRan, onError }: Pro
     }
   };
 
-  const reinstall = () => {
-    if (!confirm(`Remove node_modules and run ${pm} install?\nLockfiles will not be deleted.`)) return;
+  const reinstall = async () => {
+    if (!await confirmAction({
+      title: "Reinstall dependencies?",
+      description: "Remove node_modules and run " + pm + " install. Your lockfiles are kept.",
+      action: "Reinstall",
+    })) return;
     call("reinstall_dependencies", { id: project.id });
   };
 
@@ -51,7 +58,7 @@ export default function PackagePanel({ project, onChanged, onRan, onError }: Pro
     const command = runCommand(pm, script);
     // The script body is what actually runs, audit it, not just the runner.
     const body = project.scripts[script] ?? "";
-    if (!(await confirmCommandAudit(`${command}\n(${body})`))) return;
+    if (!(await confirmCommandAudit(`${command}\n(${body})`, confirmAction))) return;
     call("run_project_command", { id: project.id, command });
   };
 
@@ -100,27 +107,29 @@ export default function PackagePanel({ project, onChanged, onRan, onError }: Pro
       <div className="pkg-actions">
         <Button
           size="md"
-          variant="flat"
-          startContent={<Download size={14} />}
+          variant="secondary"
           onPress={() => call("install_dependencies", { id: project.id })}
         >
+          <Download size={14} />
           Install
         </Button>
         {isNode && (
-          <Button size="md" variant="flat" startContent={<RefreshCcw size={14} />} onPress={reinstall}>
+          <Button size="md" variant="secondary" onPress={reinstall}>
+            <RefreshCcw size={14} />
             Reinstall
           </Button>
         )}
-        <Tooltip content={`Run ${rawAuditCommand}`} size="md">
+        <Tooltip>
           <Button
             size="md"
-            variant="flat"
-            isLoading={auditing}
-            startContent={!auditing && <ShieldAlert size={14} />}
+            variant="secondary"
+            isPending={auditing}
             onPress={runAudit}
           >
+            {auditing && <Spinner size="sm" />}{!auditing && <ShieldAlert size={14} />}
             {auditing ? "Auditing…" : "Audit"}
           </Button>
+          <Tooltip.Content>{`Run ${rawAuditCommand}`}</Tooltip.Content>
         </Tooltip>
       </div>
 
@@ -138,39 +147,40 @@ export default function PackagePanel({ project, onChanged, onRan, onError }: Pro
             )}
           </div>
           {audit.advisories.length > 0 && (
-            <table className="pkg-scripts">
-              <tbody>
+            <Table className="pkg-scripts">
+              <TableBody>
                 {audit.advisories.map((a, i) => (
-                  <tr key={i}>
-                    <td className={`sev sev-${a.severity}`}>{a.severity}</td>
-                    <td className="pkg-script-name">{a.package}</td>
-                    <td className="pkg-script-cmd">{a.title}</td>
-                  </tr>
+                  <TableRow key={i}>
+                    <TableCell className={`sev sev-${a.severity}`}>{a.severity}</TableCell>
+                    <TableCell className="pkg-script-name">{a.package}</TableCell>
+                    <TableCell className="pkg-script-cmd">{a.title}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           )}
         </div>
       )}
 
       {scripts.length > 0 && (
-        <table className="pkg-scripts">
-          <tbody>
+        <Table className="pkg-scripts">
+          <TableBody>
             {scripts.map(([name, cmd]) => (
-              <tr key={name}>
-                <td className="pkg-script-name">{name}</td>
-                <td className="pkg-script-cmd">{cmd}</td>
-                <td className="pkg-script-btns">
-                  <Tooltip content={`Run ${runCommand(pm, name)}`} size="md">
-                    <Button isIconOnly size="md" variant="light" aria-label="Run script" onPress={() => runScript(name)}>
+              <TableRow key={name}>
+                <TableCell className="pkg-script-name">{name}</TableCell>
+                <TableCell className="pkg-script-cmd">{cmd}</TableCell>
+                <TableCell className="pkg-script-btns">
+                  <Tooltip>
+                    <Button isIconOnly size="md" variant="ghost" aria-label="Run script" onPress={() => runScript(name)}>
                       <Play size={14} />
                     </Button>
+                    <Tooltip.Content>{`Run ${runCommand(pm, name)}`}</Tooltip.Content>
                   </Tooltip>
-                  <Tooltip content="Set as start command" size="md">
+                  <Tooltip>
                     <Button
                       isIconOnly
                       size="md"
-                      variant="light"
+                      variant="ghost"
                       aria-label="Set as start command"
                       onPress={async () => {
                         await call("set_start_command", { id: project.id, command: runCommand(pm, name) }, false);
@@ -179,12 +189,13 @@ export default function PackagePanel({ project, onChanged, onRan, onError }: Pro
                     >
                       <Pin size={14} />
                     </Button>
+                    <Tooltip.Content>Set as start command</Tooltip.Content>
                   </Tooltip>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
       {scripts.length === 0 && <p className="dim">No scripts in package.json.</p>}
     </div>
