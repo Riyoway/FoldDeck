@@ -15,9 +15,9 @@
 <p align="center">Start local projects and see what's running.</p>
 
 <p align="center">
-  <a href="#development"><img src="https://img.shields.io/badge/platform-Windows-3b587d?style=flat-square" alt="Platform: Windows"></a>
-  <a href="src-tauri/"><img src="https://img.shields.io/badge/Tauri-2-374151?style=flat-square&amp;logo=tauri&amp;logoColor=white" alt="Tauri 2 backend"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3d604c?style=flat-square" alt="MIT license"></a>
+  <a href="#development"><img src="https://img.shields.io/badge/platform-Windows-0078D7?style=flat" alt="Platform: Windows"></a>
+  <a href="src-tauri/"><img src="https://img.shields.io/badge/Tauri-2-FFC131?style=flat&amp;logo=tauri&amp;logoColor=black" alt="Tauri 2 backend"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT license"></a>
 </p>
 
 ![FoldDeck Monitor showing CPU, memory, and uptime for four example projects.](.github/assets/monitor.png)

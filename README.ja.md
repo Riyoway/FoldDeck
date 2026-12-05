@@ -15,9 +15,9 @@
 <p align="center">ローカルのプロジェクトを起動し、稼働状況をひとつの画面で確認できます。</p>
 
 <p align="center">
-  <a href="#開発"><img src="https://img.shields.io/badge/platform-Windows-3b587d?style=flat-square" alt="Windows での開発手順"></a>
-  <a href="src-tauri/"><img src="https://img.shields.io/badge/Tauri-2-374151?style=flat-square&amp;logo=tauri&amp;logoColor=white" alt="Tauri 2 のバックエンド"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3d604c?style=flat-square" alt="MIT ライセンス"></a>
+  <a href="#開発"><img src="https://img.shields.io/badge/platform-Windows-0078D7?style=flat" alt="Windows での開発手順"></a>
+  <a href="src-tauri/"><img src="https://img.shields.io/badge/Tauri-2-FFC131?style=flat&amp;logo=tauri&amp;logoColor=black" alt="Tauri 2 のバックエンド"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT ライセンス"></a>
 </p>
 
 ![FoldDeck のモニターに、4つのサンプルプロジェクトの CPU 使用率、メモリ使用量、稼働時間が表示されています。](.github/assets/monitor.png)

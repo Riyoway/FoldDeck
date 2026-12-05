@@ -15,9 +15,9 @@
 <p align="center">로컬 프로젝트를 실행하고 한 화면에서 상태를 확인하세요.</p>
 
 <p align="center">
-  <a href="#개발"><img src="https://img.shields.io/badge/platform-Windows-3b587d?style=flat-square" alt="Windows 개발 안내"></a>
-  <a href="src-tauri/"><img src="https://img.shields.io/badge/Tauri-2-374151?style=flat-square&amp;logo=tauri&amp;logoColor=white" alt="Tauri 2 백엔드"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3d604c?style=flat-square" alt="MIT 라이선스"></a>
+  <a href="#개발"><img src="https://img.shields.io/badge/platform-Windows-0078D7?style=flat" alt="Windows 개발 안내"></a>
+  <a href="src-tauri/"><img src="https://img.shields.io/badge/Tauri-2-FFC131?style=flat&amp;logo=tauri&amp;logoColor=black" alt="Tauri 2 백엔드"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT 라이선스"></a>
 </p>
 
 ![FoldDeck 모니터에 예제 프로젝트 네 개의 CPU 사용률, 메모리 사용량, 실행 시간이 표시됩니다.](.github/assets/monitor.png)

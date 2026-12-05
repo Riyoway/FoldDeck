@@ -15,9 +15,9 @@
 <p align="center">启动本地项目，随时查看运行状态。</p>
 
 <p align="center">
-  <a href="#开发"><img src="https://img.shields.io/badge/platform-Windows-3b587d?style=flat-square" alt="Windows 开发说明"></a>
-  <a href="src-tauri/"><img src="https://img.shields.io/badge/Tauri-2-374151?style=flat-square&amp;logo=tauri&amp;logoColor=white" alt="Tauri 2 后端"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3d604c?style=flat-square" alt="MIT 许可证"></a>
+  <a href="#开发"><img src="https://img.shields.io/badge/platform-Windows-0078D7?style=flat" alt="Windows 开发说明"></a>
+  <a href="src-tauri/"><img src="https://img.shields.io/badge/Tauri-2-FFC131?style=flat&amp;logo=tauri&amp;logoColor=black" alt="Tauri 2 后端"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT 许可证"></a>
 </p>
 
 ![FoldDeck 的监控页面显示了四个示例项目的 CPU 使用率、内存占用和运行时长。](.github/assets/monitor.png)

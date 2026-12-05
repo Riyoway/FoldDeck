@@ -15,9 +15,9 @@
 <p align="center">Запускайте локальные проекты и следите за их работой в одном окне.</p>
 
 <p align="center">
-  <a href="#разработка"><img src="https://img.shields.io/badge/platform-Windows-3b587d?style=flat-square" alt="Инструкции по разработке в Windows"></a>
-  <a href="src-tauri/"><img src="https://img.shields.io/badge/Tauri-2-374151?style=flat-square&amp;logo=tauri&amp;logoColor=white" alt="Бэкенд на Tauri 2"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3d604c?style=flat-square" alt="Лицензия MIT"></a>
+  <a href="#разработка"><img src="https://img.shields.io/badge/platform-Windows-0078D7?style=flat" alt="Инструкции по разработке в Windows"></a>
+  <a href="src-tauri/"><img src="https://img.shields.io/badge/Tauri-2-FFC131?style=flat&amp;logo=tauri&amp;logoColor=black" alt="Бэкенд на Tauri 2"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="Лицензия MIT"></a>
 </p>
 
 ![В мониторе FoldDeck показаны нагрузка на процессор, расход памяти и время работы четырёх демонстрационных проектов.](.github/assets/monitor.png)
