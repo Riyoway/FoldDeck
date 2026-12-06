@@ -20,8 +20,6 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT license"></a>
 </p>
 
-![FoldDeck Monitor showing CPU, memory, and uptime for four example projects.](.github/assets/monitor.png)
-
 ## Use FoldDeck
 
 Drop a project folder into FoldDeck or choose **Projects → Add folder…**. FoldDeck looks for a start command based on what's in the folder. Select the project and press **Start**. It can run a web app, a Discord bot, a Minecraft server, or a Docker Compose stack. For plain HTML, use the built-in file server.
@@ -31,6 +29,22 @@ Drop a project folder into FoldDeck or choose **Projects → Add folder…**. Fo
 If a project won't start, check **Doctor** for missing tools or an occupied port. Use **Env** to edit environment files and **Packages** to install or audit dependencies.
 
 Change the interface language under **Settings → General → Language**.
+
+## Screenshots
+
+FoldDeck 0.2.0 with sample projects.
+
+### Dashboard
+
+![Project cards, running status, and ports in use](.github/assets/dashboard.png)
+
+### Monitor
+
+![CPU, memory, and uptime for running projects](.github/assets/monitor.png)
+
+### Settings
+
+![General settings with the close button set to minimize to the system tray](.github/assets/settings.png)
 
 ## Development
 

@@ -20,8 +20,6 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT 라이선스"></a>
 </p>
 
-![FoldDeck 모니터에 예제 프로젝트 네 개의 CPU 사용률, 메모리 사용량, 실행 시간이 표시됩니다.](.github/assets/monitor.png)
-
 ## FoldDeck 사용하기
 
 프로젝트 폴더를 FoldDeck 창에 끌어 놓거나 **프로젝트 → 폴더 추가…**를 선택합니다. FoldDeck은 폴더 안의 파일을 확인해 실행 명령을 찾습니다. 프로젝트를 선택하고 **시작**을 누르세요. 웹 앱, Discord 봇, Minecraft 서버, Docker Compose 스택을 실행할 수 있습니다. 정적 HTML은 내장 파일 서버로 열 수 있습니다.
@@ -31,6 +29,22 @@
 프로젝트가 시작되지 않으면 **진단**에서 필요한 도구가 설치되어 있는지, 포트를 다른 프로그램이 사용 중인지 확인합니다. **환경 변수**에서 환경 변수 파일을 편집하고, **패키지**에서 의존성을 설치하거나 취약점을 확인할 수 있습니다.
 
 화면 언어는 **설정 → 일반 → 언어**에서 바꿀 수 있습니다. 처음에는 영어로 표시되므로 **Settings → General → Language**를 열고 **한국어**를 선택하세요.
+
+## 스크린샷
+
+예제 프로젝트를 표시한 FoldDeck 0.2.0 화면입니다.
+
+### 대시보드
+
+![프로젝트 목록, 실행 상태, 사용 중인 포트](.github/assets/dashboard.png)
+
+### 모니터
+
+![실행 중인 프로젝트의 CPU 사용률, 메모리 사용량, 실행 시간](.github/assets/monitor.png)
+
+### 설정
+
+![닫기 버튼 동작을 시스템 트레이로 최소화하도록 설정한 일반 화면](.github/assets/settings.png)
 
 ## 개발
 
