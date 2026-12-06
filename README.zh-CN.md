@@ -20,8 +20,6 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT 许可证"></a>
 </p>
 
-![FoldDeck 的监控页面显示了四个示例项目的 CPU 使用率、内存占用和运行时长。](.github/assets/monitor.png)
-
 ## 使用 FoldDeck
 
 将项目文件夹拖到 FoldDeck 窗口中，或选择 **项目 → 添加文件夹…**。FoldDeck 会根据文件夹里的内容查找启动命令。选中项目后，点击 **启动**。FoldDeck 可以运行 Web 应用、Discord 机器人、Minecraft 服务器和 Docker Compose 服务。普通 HTML 文件可以通过内置文件服务器访问。
@@ -31,6 +29,22 @@
 如果项目无法启动，可以在 **诊断** 里检查所需工具是否缺失、端口是否被占用。**环境变量** 用于编辑环境变量文件，**软件包** 可以安装依赖并检查其中的漏洞。
 
 可以在 **设置 → 常规 → 语言** 中切换界面语言。首次打开时，界面默认显示英文。在 **Settings → General → Language** 中选择 **简体中文**。
+
+## 界面截图
+
+以下是 FoldDeck 0.2.0 使用示例项目时的界面。
+
+### 概览
+
+![项目列表、运行状态和正在使用的端口](.github/assets/dashboard.png)
+
+### 监控
+
+![运行中项目的 CPU 使用率、内存占用和运行时长](.github/assets/monitor.png)
+
+### 设置
+
+![常规设置中的关闭按钮已设为最小化到系统托盘](.github/assets/settings.png)
 
 ## 开发
 
